@@ -41,21 +41,25 @@
   canvas { width:100%; height:220px; display:block; }
   .note { color:var(--dim); font-size:11px; }
   #msg { padding:40px; text-align:center; color:var(--amber); }
+  .home { display:grid; gap:4px; grid-template-columns:repeat(3,minmax(0,1fr)); }
+  .home tr { cursor:pointer; } .home tr:hover td { background:#1a1a1a; }
+  .home h2.KAUFEN { background:var(--up); color:#000; } .home h2.BEOBACHTEN { background:var(--amber); color:#000; } .home h2.NICHT { background:var(--down); color:#000; }
+  .top .home-btn { cursor:pointer; }
 </style>
 </head>
 <body>
 <div class="top">
-  <span>CLAUSBURG</span>
+  <span class="home-btn" onclick="home()" title="Zur Startseite (Esc)">CLAUSBURG</span>
   <input id="cmd" placeholder="TICKER EINGEBEN, Z.B. AAPL  SAP.DE  MSFT  →  ENTER = GO" autofocus>
   <span id="clock"></span>
 </div>
 <div class="keys">
-  <span><b>ENTER</b>Analyse</span><span><b>F2</b>Zur Watchlist</span><span><b>F5</b>Neu laden</span>
+  <span><b>ENTER</b>Analyse</span><span><b>F2</b>Zur Watchlist</span><span><b>F5</b>Neu laden</span><span><b>ESC</b>Startseite</span>
   <span>Deutsche Aktien: Endung .DE (z.B. SAP.DE, ALV.DE)</span>
 </div>
 <div class="wrap">
   <div class="panel"><h2>WATCHLIST <span class="dim">F2 +</span></h2><div class="body wl" id="wl"></div></div>
-  <div id="out"><div id="msg">Ticker oben eingeben und Enter drücken.</div></div>
+  <div id="out"></div>
 </div>
 
 <script>
@@ -85,13 +89,60 @@ function metricTable(list, cur) {
   return "<table>" + list.map(m => `<tr title="${m.note || ""}"><td>${m.name}</td><td>${fmt(m.value, m.fmt, cur)}</td><td>${bar(m.score)}</td></tr>`).join("") + "</table>";
 }
 
-async function load(sym) {
+async function home(fresh) {
+  const run = current = { home: true };  // merkt sich, ob inzwischen etwas anderes geöffnet wurde
+  $("#out").innerHTML = `<div id="msg">LADE STARTSEITE …</div>`;
+  let syms;
+  try {
+    const r = await fetch(`/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}${fresh ? "&fresh=1" : ""}`);
+    syms = (await r.json()).symbols;
+  } catch (e) { $("#out").innerHTML = `<div id="msg" class="down">Startseite konnte nicht geladen werden: ${esc(e.message)}</div>`; return; }
+  if (current !== run) return;
+  const rows = [], failed = [];
+  const col = (sig) => {
+    const list = rows.filter(r => r.signal === sig).sort((a, b) => (b.total ?? 0) - (a.total ?? 0));
+    return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${sig} <span>${list.length}</span></h2><div class="body"><table>
+      <tr><th>Aktie</th><th>Kurs</th><th>Heute</th><th>Score</th></tr>
+      ${list.map(r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
+        <td>${fmt(r.price, "price", r.currency)}</td>
+        <td class="${r.change_pct >= 0 ? "up" : "down"}">${r.change_pct == null ? "" : (r.change_pct >= 0 ? "+" : "") + r.change_pct.toFixed(2) + "%"}</td>
+        <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`).join("") || '<tr><td class="dim">keine</td></tr>'}
+      </table></div></div>`;
+  };
+  const draw = () => {
+    if (current !== run) return;
+    const done = rows.length + failed.length;
+    $("#out").innerHTML = `<div class="home">${col("KAUFEN")}${col("BEOBACHTEN")}${col("NICHT KAUFEN")}
+      <div class="panel" style="grid-column:span 3"><div class="body note">${done < syms.length ? `<span class="amber">LADE … ${done} von ${syms.length} Aktien bewertet</span><br>` : ""}
+      Bewertet werden die Aktien aus <b>startseite.txt</b> plus deine Watchlist. Klick auf eine Aktie öffnet die Analyse. Daten werden 1 Stunde zwischengespeichert, F5 lädt neu.
+      ${failed.length ? `<br><span class="down">Keine Daten für:</span> ${failed.map(f => `<span title="${esc(f.err)}">${esc(f.sym)}</span>`).join(", ")}<br><span class="dim">Grund (${esc(failed[0].sym)}): ${esc(failed[0].err)}</span>` : ""}
+      <br>Keine Anlageberatung.</div></div></div>`;
+  };
+  draw();
+  const queue = [...syms];
+  const worker = async () => {  // je Aktie eine Anfrage, 3 gleichzeitig, damit Yahoo nicht blockt
+    while (queue.length && current === run) {
+      const sym = queue.shift();
+      try {
+        const r = await fetch("/api/analyze/" + encodeURIComponent(sym));
+        const d = await r.json();
+        r.ok && d.signal ? rows.push(d) : failed.push({ sym, err: d.error || r.status });
+      } catch (e) { failed.push({ sym, err: e.message }); }
+      draw();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+}
+
+async function load(sym, fresh) {
   sym = sym.trim().toUpperCase();
   if (!sym) return;
+  current = { symbol: sym, chart: [] };
   $("#out").innerHTML = `<div id="msg">LADE ${sym} …</div>`;
-  const r = await fetch("/api/analyze/" + encodeURIComponent(sym));
+  const r = await fetch("/api/analyze/" + encodeURIComponent(sym) + (fresh ? "?fresh=1" : ""));
   const d = await r.json();
-  if (!r.ok) { $("#out").innerHTML = `<div id="msg" class="down">${d.error}</div>`; return; }
+  if (current?.symbol !== sym) return;  // inzwischen andere Seite geöffnet
+  if (!r.ok) { $("#out").innerHTML = `<div id="msg" class="down">${esc(d.error)}</div>`; current = { symbol: sym, chart: [] }; return; }
   current = d; render(d); saveSignal(d);
 }
 
@@ -152,7 +203,7 @@ function drawChart(pts) {
 // Watchlist (im Browser gespeichert)
 const WL = () => JSON.parse(localStorage.getItem("wl") || "{}");
 function saveSignal(d) { const wl = WL(); if (d.symbol in wl) { wl[d.symbol] = { s: d.signal, t: d.total }; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); } }
-function addWL() { if (!current) return; const wl = WL(); wl[current.symbol] = { s: current.signal, t: current.total }; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); }
+function addWL() { if (!current?.signal) return; const wl = WL(); wl[current.symbol] = { s: current.signal, t: current.total }; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); }
 function delWL(sym) { const wl = WL(); delete wl[sym]; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); }
 function renderWL() {
   const wl = WL();
@@ -165,10 +216,12 @@ function renderWL() {
 $("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { load(e.target.value); e.target.select(); } });
 document.addEventListener("keydown", e => {
   if (e.key === "F2") { e.preventDefault(); addWL(); }
-  if (e.key === "F5" && current) { e.preventDefault(); load(current.symbol); }
+  if (e.key === "F5") { e.preventDefault(); current?.symbol ? load(current.symbol, true) : home(true); }
+  if (e.key === "Escape") home();
 });
 setInterval(() => $("#clock").textContent = new Date().toLocaleString("de-DE"), 1000);
 renderWL();
+home();
 window.addEventListener("resize", () => current && drawChart(current.chart));
 </script>
 </body>

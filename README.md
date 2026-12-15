@@ -12,6 +12,11 @@ Beim ersten Start werden die Pakete installiert, danach öffnet sich der Browser
 Ticker eingeben (z.B. `AAPL`, `MSFT`, deutsche Aktien mit `.DE`: `SAP.DE`, `ALV.DE`) und Enter.
 `F2` legt die Aktie auf die Watchlist, `F5` lädt neu.
 
+## Startseite
+Beim Öffnen zeigt das Terminal drei Tabellen: links **KAUFEN**, Mitte **BEOBACHTEN**, rechts **NICHT KAUFEN**.
+Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist.
+Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ führt zurück. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
+
 ## Vom iPad öffnen
 1. `start.bat` am PC starten. Im schwarzen Fenster steht eine Zeile `Am iPad: http://192.168.…:5000`.
 2. Beim ersten Mal fragt die Windows-Firewall, ob Python im Netzwerk kommunizieren darf: nur **Private Netzwerke** anhaken, **nicht** Öffentliche, dann „Zugriff zulassen“.

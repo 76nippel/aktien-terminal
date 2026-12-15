@@ -1,11 +1,14 @@
 """Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000 (im Heim-WLAN auch unter PC-IP:5000)"""
 import math
 import socket
+import time
+import traceback
 import webbrowser
+from pathlib import Path
 from threading import Timer
 
 import yfinance as yf
-from flask import Flask, jsonify, send_from_directory
+from flask import Flask, jsonify, request, send_from_directory
 
 import analysis as A
 
@@ -28,15 +31,55 @@ def index():
     return send_from_directory("static", "index.html")
 
 
+CACHE_SEC = 3600  # Ergebnisse 1 Stunde merken, damit Startseite und Klicks schnell sind
+_cache = {}
+
+
+def analyze_cached(symbol):
+    symbol = symbol.upper()
+    hit = _cache.get(symbol)
+    if hit and time.time() - hit[0] < CACHE_SEC:
+        return hit[1], hit[2]
+    data, status = analyze_symbol(symbol)
+    if status == 200:  # Fehler nicht merken, Yahoo kann kurz weg sein
+        _cache[symbol] = (time.time(), data, status)
+    return data, status
+
+
 @app.get("/api/analyze/<symbol>")
 def analyze(symbol):
-    t = yf.Ticker(symbol.upper())
+    if request.args.get("fresh"):
+        _cache.pop(symbol.upper(), None)
+    data, status = analyze_cached(symbol)
+    return jsonify(data), status
+
+
+@app.get("/api/overview")
+def overview():
+    """Startseite: Ticker aus startseite.txt plus Watchlist (?extra=A,B). Bewertet wird im Browser Aktie für Aktie."""
+    if request.args.get("fresh"):
+        _cache.clear()
+    lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
+    syms = [l.split("#")[0].strip().upper() for l in lines] + request.args.get("extra", "").upper().split(",")
+    return jsonify({"symbols": list(dict.fromkeys(s for s in syms if s))})  # Duplikate/Leerzeilen raus
+
+
+def analyze_symbol(symbol):
+    try:
+        return _analyze_symbol(symbol)
+    except Exception as e:  # eine kaputte Aktie darf die Seite nicht abstürzen lassen
+        traceback.print_exc()
+        return {"error": f"Fehler bei {symbol}: {e}"}, 500
+
+
+def _analyze_symbol(symbol):
+    t = yf.Ticker(symbol)
     try:
         info = t.info or {}
     except Exception as e:
-        return jsonify({"error": f"Ticker nicht gefunden oder Yahoo nicht erreichbar: {e}"}), 404
+        return {"error": f"Ticker nicht gefunden oder Yahoo nicht erreichbar: {e}"}, 404
     if not (info.get("currentPrice") or info.get("regularMarketPrice")):
-        return jsonify({"error": f"Keine Kursdaten für {symbol.upper()}"}), 404
+        return {"error": f"Keine Kursdaten für {symbol}"}, 404
 
     def safe(fn):
         try:
@@ -63,8 +106,8 @@ def analyze(symbol):
     if hist is not None and not hist.empty:
         chart = [{"d": str(d)[:10], "c": float(c)} for d, c in hist["Close"].dropna().items()]
 
-    return jsonify(clean({
-        "symbol": symbol.upper(),
+    return clean({
+        "symbol": symbol,
         "name": info.get("longName") or info.get("shortName"),
         "sector": info.get("sector"), "industry": info.get("industry"),
         "currency": info.get("currency"), "exchange": info.get("exchange"),
@@ -75,7 +118,7 @@ def analyze(symbol):
         "total": total, "signal": signal, "reason": reason,
         "scores": scores, "blocks": blocks,
         "quarters": q_table, "news": news, "chart": chart,
-    }))
+    }), 200
 
 
 if __name__ == "__main__":
