@@ -1,6 +1,6 @@
 # Clausburg Terminal
 
-Lokale Aktien-Analyse im Terminal-Look. Läuft nur auf deinem PC (http://127.0.0.1:5000), Daten kommen kostenlos von Yahoo Finance.
+Lokale Aktien-Analyse im Terminal-Look. Läuft auf deinem PC (http://127.0.0.1:5000) und ist im Heim-WLAN auch vom iPad erreichbar, Daten kommen kostenlos von Yahoo Finance.
 
 ## Starten
 Voraussetzung: Python 3.10+ (python.org, beim Installieren „Add to PATH" anhaken).
@@ -16,6 +16,13 @@ Ticker eingeben (z.B. `AAPL`, `MSFT`, deutsche Aktien mit `.DE`: `SAP.DE`, `ALV.
 Beim Öffnen zeigt das Terminal drei Tabellen: links **KAUFEN**, Mitte **BEOBACHTEN**, rechts **NICHT KAUFEN**.
 Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist.
 Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ führt zurück. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
+
+## Vom iPad öffnen
+1. `start.bat` am PC starten. Im schwarzen Fenster steht eine Zeile `Am iPad: http://192.168.…:5000`.
+2. Beim ersten Mal fragt die Windows-Firewall, ob Python im Netzwerk kommunizieren darf: nur **Private Netzwerke** anhaken, **nicht** Öffentliche, dann „Zugriff zulassen“.
+3. Auf dem iPad (im selben WLAN) diese Adresse in Safari eingeben. Tipp: Teilen → „Zum Home-Bildschirm“.
+
+Das Terminal ist dann für alle Geräte in deinem WLAN erreichbar, solange das Fenster am PC offen ist.
 
 ## Automatische Updates (Windows, einmalig einrichten)
 Wenn der Ordner per git geholt wurde, lädt `start.bat` bei jedem Start die neueste Version von GitHub.
