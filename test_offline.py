@@ -65,3 +65,12 @@ appmod.yf.Ticker = lambda s: 1 / 0
 r = appmod.app.test_client().get("/api/analyze/kaputt")
 assert r.status_code == 500 and "KAPUTT" in r.get_json()["error"]
 print("OK Startseite", len(o["symbols"]), "Aktien")
+
+# Passwortschutz (nur online aktiv): ohne/falsches Passwort 401, richtiges Passwort kommt durch
+appmod.PASSWORT = "geheim"
+c = appmod.app.test_client()
+assert c.get("/").status_code == 401
+assert c.get("/", auth=("x", "falsch")).status_code == 401
+assert c.get("/", auth=("egal", "geheim")).status_code == 200
+appmod.PASSWORT = None
+print("OK Passwortschutz")

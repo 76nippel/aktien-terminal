@@ -24,6 +24,23 @@ Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ f
 
 Das Terminal ist dann für alle Geräte in deinem WLAN erreichbar, solange das Fenster am PC offen ist.
 
+## Online stellen (kostenlos, ohne PC)
+Das Terminal kann gratis bei **Render** laufen. Dann geht es vom iPad überall, auch wenn der PC aus ist.
+Einmalig einrichten (geht auch am iPad):
+
+1. https://render.com öffnen → **Get Started** → **GitHub** wählen und mit deinem GitHub-Konto anmelden. Keine Kreditkarte nötig.
+2. Oben **+ New** → **Blueprint** tippen.
+3. Bei „Connect a repository“ `76nippel/aktien-terminal` auswählen (falls es fehlt: „Configure GitHub“ → Zugriff auf das Repo erlauben) → **Connect**.
+4. Render zeigt den Dienst `clausburg-terminal` und fragt nach **APP_PASSWORT**: ein eigenes Passwort eintragen.
+5. **Deploy Blueprint** tippen und 3–5 Minuten warten.
+6. Links auf `clausburg-terminal` tippen, oben steht deine Adresse `https://clausburg-terminal….onrender.com`. Öffnen, beim Benutzernamen irgendwas eingeben, beim Passwort dein Passwort. Tipp: Teilen → „Zum Home-Bildschirm“.
+
+Gut zu wissen:
+- Kostenlos heißt: nach 15 Minuten ohne Aufruf schläft der Server ein, der erste Aufruf danach dauert etwa 1 Minute.
+- Jede Änderung, die auf GitHub in `main` landet, geht automatisch online.
+- Yahoo bremst manchmal Anfragen von Cloud-Servern. Kommen online Fehler wie „Too Many Requests“, später nochmal probieren; am PC geht es weiter wie bisher.
+- Die Watchlist wird pro Gerät im Browser gespeichert.
+
 ## Automatische Updates (Windows, einmalig einrichten)
 Wenn der Ordner per git geholt wurde, lädt `start.bat` bei jedem Start die neueste Version von GitHub.
 

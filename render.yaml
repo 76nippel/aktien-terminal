@@ -1,0 +1,15 @@
+# Kostenlos online bei Render (render.com): Dashboard -> New -> Blueprint -> dieses Repo
+services:
+  - type: web
+    name: clausburg-terminal
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt gunicorn
+    # 1 Prozess, damit der 1-Stunden-Cache fuer alle Aufrufe gilt; Threads fuer die Startseite
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --threads 8 --timeout 120
+    autoDeploy: true
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: APP_PASSWORT
+        sync: false  # fragt Render beim Einrichten ab, steht nicht im Repo

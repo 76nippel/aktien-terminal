@@ -1,5 +1,7 @@
 """Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000 (im Heim-WLAN auch unter PC-IP:5000)"""
+import hmac
 import math
+import os
 import socket
 import time
 import traceback
@@ -8,11 +10,23 @@ from pathlib import Path
 from threading import Timer
 
 import yfinance as yf
-from flask import Flask, jsonify, request, send_from_directory
+from flask import Flask, Response, jsonify, request, send_from_directory
 
 import analysis as A
 
 app = Flask(__name__, static_folder="static")
+
+PASSWORT = os.environ.get("APP_PASSWORT")  # nur online gesetzt (Render); lokal ohne Passwort
+
+
+@app.before_request
+def passwort_pruefen():
+    if not PASSWORT:
+        return None
+    a = request.authorization
+    if a and hmac.compare_digest((a.password or "").encode(), PASSWORT.encode()):
+        return None
+    return Response("Passwort noetig", 401, {"WWW-Authenticate": 'Basic realm="Clausburg Terminal"'})
 
 
 def clean(o):
