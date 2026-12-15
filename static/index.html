@@ -45,6 +45,7 @@
   .home tr { cursor:pointer; } .home tr:hover td { background:#1a1a1a; }
   .home h2.KAUFEN { background:var(--up); color:#000; } .home h2.BEOBACHTEN { background:var(--amber); color:#000; } .home h2.NICHT { background:var(--down); color:#000; }
   .top .home-btn { cursor:pointer; }
+  .home tr.grp { cursor:default; } .home tr.grp td { background:#161616; color:var(--amber); padding-top:6px; border-bottom:1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -89,6 +90,8 @@ function metricTable(list, cur) {
   return "<table>" + list.map(m => `<tr title="${m.note || ""}"><td>${m.name}</td><td>${fmt(m.value, m.fmt, cur)}</td><td>${bar(m.score)}</td></tr>`).join("") + "</table>";
 }
 
+// Gruppen auf der Startseite; deutsche Börsen enden auf .DE/.F, US-Aktien haben keine Endung
+const REGIONS = [["DEUTSCHLAND", s => /\.(DE|F)$/.test(s)], ["USA", s => !s.includes(".")], ["ANDERE", s => s.includes(".") && !/\.(DE|F)$/.test(s)]];
 async function home(fresh) {
   const run = current = { home: true };  // merkt sich, ob inzwischen etwas anderes geöffnet wurde
   $("#out").innerHTML = `<div id="msg">LADE STARTSEITE …</div>`;
@@ -103,10 +106,10 @@ async function home(fresh) {
     const list = rows.filter(r => r.signal === sig).sort((a, b) => (b.total ?? 0) - (a.total ?? 0));
     return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${sig} <span>${list.length}</span></h2><div class="body"><table>
       <tr><th>Aktie</th><th>Kurs</th><th>Heute</th><th>Score</th></tr>
-      ${list.map(r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
+      ${REGIONS.map(([name, test]) => { const part = list.filter(r => test(r.symbol)); return part.length ? `<tr class="grp"><td colspan="4">${name} <span class="dim">${part.length}</span></td></tr>` + part.map(r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
         <td>${fmt(r.price, "price", r.currency)}</td>
         <td class="${r.change_pct >= 0 ? "up" : "down"}">${r.change_pct == null ? "" : (r.change_pct >= 0 ? "+" : "") + r.change_pct.toFixed(2) + "%"}</td>
-        <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`).join("") || '<tr><td class="dim">keine</td></tr>'}
+        <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`).join("") : ""; }).join("") || '<tr><td class="dim">keine</td></tr>'}
       </table></div></div>`;
   };
   const draw = () => {
