@@ -90,26 +90,48 @@ function metricTable(list, cur) {
 }
 
 async function home(fresh) {
-  current = null;
-  $("#out").innerHTML = `<div id="msg">LADE STARTSEITE …<br><span class="dim">Beim ersten Start ca. 1–2 Minuten, danach 1 Stunde lang sofort.</span></div>`;
-  const extra = encodeURIComponent(Object.keys(WL()).join(","));
-  let d;
-  try { d = await (await fetch(`/api/overview?extra=${extra}${fresh ? "&fresh=1" : ""}`)).json(); }
-  catch (e) { $("#out").innerHTML = `<div id="msg" class="down">Startseite konnte nicht geladen werden.</div>`; return; }
-  if (current) return;  // inzwischen wurde eine Aktie geöffnet
-  const col = (sig, title) => {
-    const rows = d.rows.filter(r => r.signal === sig);
-    return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${title} <span>${rows.length}</span></h2><div class="body"><table>
+  const run = current = { home: true };  // merkt sich, ob inzwischen etwas anderes geöffnet wurde
+  $("#out").innerHTML = `<div id="msg">LADE STARTSEITE …</div>`;
+  let syms;
+  try {
+    const r = await fetch(`/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}${fresh ? "&fresh=1" : ""}`);
+    syms = (await r.json()).symbols;
+  } catch (e) { $("#out").innerHTML = `<div id="msg" class="down">Startseite konnte nicht geladen werden: ${esc(e.message)}</div>`; return; }
+  if (current !== run) return;
+  const rows = [], failed = [];
+  const col = (sig) => {
+    const list = rows.filter(r => r.signal === sig).sort((a, b) => (b.total ?? 0) - (a.total ?? 0));
+    return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${sig} <span>${list.length}</span></h2><div class="body"><table>
       <tr><th>Aktie</th><th>Kurs</th><th>Heute</th><th>Score</th></tr>
-      ${rows.map(r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
+      ${list.map(r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
         <td>${fmt(r.price, "price", r.currency)}</td>
         <td class="${r.change_pct >= 0 ? "up" : "down"}">${r.change_pct == null ? "" : (r.change_pct >= 0 ? "+" : "") + r.change_pct.toFixed(2) + "%"}</td>
         <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`).join("") || '<tr><td class="dim">keine</td></tr>'}
       </table></div></div>`;
   };
-  $("#out").innerHTML = `<div class="home">${col("KAUFEN", "KAUFEN")}${col("BEOBACHTEN", "BEOBACHTEN")}${col("NICHT KAUFEN", "NICHT KAUFEN")}
-    <div class="panel" style="grid-column:span 3"><div class="body note">Bewertet werden die Aktien aus <b>startseite.txt</b> plus deine Watchlist. Klick auf eine Aktie öffnet die Analyse. Daten werden 1 Stunde zwischengespeichert, F5 lädt neu.
-    ${d.failed.length ? `<br>Keine Daten für: ${esc(d.failed.join(", "))}` : ""}<br>Keine Anlageberatung.</div></div></div>`;
+  const draw = () => {
+    if (current !== run) return;
+    const done = rows.length + failed.length;
+    $("#out").innerHTML = `<div class="home">${col("KAUFEN")}${col("BEOBACHTEN")}${col("NICHT KAUFEN")}
+      <div class="panel" style="grid-column:span 3"><div class="body note">${done < syms.length ? `<span class="amber">LADE … ${done} von ${syms.length} Aktien bewertet</span><br>` : ""}
+      Bewertet werden die Aktien aus <b>startseite.txt</b> plus deine Watchlist. Klick auf eine Aktie öffnet die Analyse. Daten werden 1 Stunde zwischengespeichert, F5 lädt neu.
+      ${failed.length ? `<br><span class="down">Keine Daten für:</span> ${failed.map(f => `<span title="${esc(f.err)}">${esc(f.sym)}</span>`).join(", ")}<br><span class="dim">Grund (${esc(failed[0].sym)}): ${esc(failed[0].err)}</span>` : ""}
+      <br>Keine Anlageberatung.</div></div></div>`;
+  };
+  draw();
+  const queue = [...syms];
+  const worker = async () => {  // je Aktie eine Anfrage, 3 gleichzeitig, damit Yahoo nicht blockt
+    while (queue.length && current === run) {
+      const sym = queue.shift();
+      try {
+        const r = await fetch("/api/analyze/" + encodeURIComponent(sym));
+        const d = await r.json();
+        r.ok && d.signal ? rows.push(d) : failed.push({ sym, err: d.error || r.status });
+      } catch (e) { failed.push({ sym, err: e.message }); }
+      draw();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
 }
 
 async function load(sym, fresh) {
@@ -194,7 +216,7 @@ function renderWL() {
 $("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { load(e.target.value); e.target.select(); } });
 document.addEventListener("keydown", e => {
   if (e.key === "F2") { e.preventDefault(); addWL(); }
-  if (e.key === "F5") { e.preventDefault(); current ? load(current.symbol, true) : home(true); }
+  if (e.key === "F5") { e.preventDefault(); current?.symbol ? load(current.symbol, true) : home(true); }
   if (e.key === "Escape") home();
 });
 setInterval(() => $("#clock").textContent = new Date().toLocaleString("de-DE"), 1000);
