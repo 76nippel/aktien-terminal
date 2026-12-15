@@ -1,0 +1,34 @@
+# Aktien für die Startseite, eine pro Zeile. Alles nach # wird ignoriert.
+# Deine Watchlist-Aktien kommen automatisch dazu.
+# DAX
+SAP.DE
+SIE.DE
+ALV.DE
+DTE.DE
+MUV2.DE
+MBG.DE
+BMW.DE
+BAS.DE
+BAYN.DE
+IFX.DE
+DBK.DE
+RHM.DE
+ADS.DE
+DHL.DE
+VOW3.DE
+# USA
+AAPL
+MSFT
+NVDA
+AMZN
+GOOGL
+META
+TSLA
+JPM
+V
+JNJ
+KO
+PG
+XOM
+NFLX
+AVGO

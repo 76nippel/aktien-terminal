@@ -56,3 +56,10 @@ assert d["signal"] in ("KAUFEN", "BEOBACHTEN", "NICHT KAUFEN") and 0 <= d["total
 assert all(v is not None for v in d["scores"].values()), d["scores"]
 assert len(d["quarters"]) == 5 and len(d["news"]) == 2 and len(d["chart"]) == 500
 print("OK", d["signal"], d["total"], d["scores"])
+
+# Startseite: alle Ticker aus startseite.txt + Watchlist, sortiert nach Score
+r = appmod.app.test_client().get("/api/overview?extra=xyz,sap.de")
+o = r.get_json()
+assert r.status_code == 200 and len(o["rows"]) >= 30 and "XYZ" in [x["symbol"] for x in o["rows"]], o
+assert o["rows"][0]["signal"] == d["signal"] and not o["failed"]
+print("OK Startseite", len(o["rows"]), "Aktien")
