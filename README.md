@@ -12,6 +12,16 @@ Beim ersten Start werden die Pakete installiert, danach öffnet sich der Browser
 Ticker eingeben (z.B. `AAPL`, `MSFT`, deutsche Aktien mit `.DE`: `SAP.DE`, `ALV.DE`) und Enter.
 `F2` legt die Aktie auf die Watchlist, `F5` lädt neu.
 
+## Automatische Updates (Windows, einmalig einrichten)
+Wenn der Ordner per git geholt wurde, lädt `start.bat` bei jedem Start die neueste Version von GitHub.
+
+1. Git installieren: https://git-scm.com/download/win , alles mit „Next“ bestätigen.
+2. Windows-Taste drücken, `cmd` eingeben, Enter.
+3. Diese Zeile einfügen und Enter drücken:
+   `cd /d %USERPROFILE% && git clone https://github.com/76nippel/aktien-terminal && explorer aktien-terminal`
+4. Beim ersten Mal öffnet sich ein GitHub-Anmeldefenster: „Sign in with your browser“ klicken und bestätigen.
+5. Der neue Ordner öffnet sich. Ab jetzt dort `start.bat` starten (Tipp: Rechtsklick → „Verknüpfung erstellen“ und die Verknüpfung auf den Desktop ziehen). Den alten ZIP-Ordner kannst du löschen.
+
 ## Wie das Signal entsteht
 Jede Kennzahl bekommt 0–1 Punkte, jeder Bereich 0–100:
 

@@ -1,5 +1,8 @@
 @echo off
 cd /d "%~dp0"
+rem Neueste Version von GitHub holen, dann diese Datei neu starten (sie kann sich beim Update selbst geaendert haben).
+rem Ohne git, ohne Internet oder bei ZIP-Download geht es einfach mit dem vorhandenen Stand weiter.
+if exist .git if not "%~1"=="updated" (git pull --ff-only || echo Hinweis: Update nicht moeglich, starte vorhandenen Stand.& "%~f0" updated)
 rem py-Launcher bevorzugen, sonst python
 set PY=py
 where py >nul 2>nul || set PY=python
