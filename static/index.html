@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>CLAUSBURG TERMINAL</title>
+<style>
+  :root { --bg:#000; --panel:#0a0a0a; --line:#2a2a2a; --amber:#ffa028; --text:#e8e8e8; --dim:#8a8a8a;
+          --up:#3ddc84; --down:#ff4d4d; --blue:#4fa3ff; --hdr:#1c1c1c; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:13px/1.35 "Consolas","Menlo","Courier New",monospace; }
+  .top { display:flex; align-items:center; gap:12px; background:var(--amber); color:#000; padding:4px 10px; font-weight:bold; }
+  .top input { flex:1; background:#000; color:var(--amber); border:0; font:inherit; font-size:15px; padding:4px 8px; text-transform:uppercase; }
+  .top input:focus { outline:1px solid #fff; }
+  .keys { display:flex; gap:2px; background:#111; padding:3px 10px; color:var(--dim); font-size:11px; }
+  .keys b { background:#c81e1e; color:#fff; padding:0 5px; margin-right:4px; }
+  .keys span { margin-right:14px; }
+  .wrap { display:grid; grid-template-columns:200px 1fr; gap:4px; padding:4px; }
+  .panel { background:var(--panel); border:1px solid var(--line); }
+  .panel h2 { margin:0; background:var(--hdr); color:var(--amber); font-size:12px; padding:3px 6px; letter-spacing:0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
+  .panel .body { padding:6px; }
+  .main { display:grid; gap:4px; grid-template-columns:repeat(4,minmax(0,1fr)); }
+  .span2 { grid-column:span 2; } .span3 { grid-column:span 3; } .span4 { grid-column:span 4; }
+  .amber { color:var(--amber); } .dim { color:var(--dim); } .up { color:var(--up); } .down { color:var(--down); } .blue { color:var(--blue); }
+  .big { font-size:26px; font-weight:bold; }
+  table { width:100%; border-collapse:collapse; }
+  td, th { padding:2px 4px; text-align:right; white-space:nowrap; }
+  td:first-child, th:first-child { text-align:left; white-space:normal; }
+  .panel { min-width:0; overflow:hidden; }
+  th { color:var(--amber); font-weight:normal; border-bottom:1px solid var(--line); }
+  tr:nth-child(even) td { background:#0f0f0f; }
+  .bar { display:inline-block; width:40px; height:8px; background:#222; vertical-align:middle; margin-left:4px; }
+  .bar i { display:block; height:100%; }
+  .signal { text-align:center; padding:12px 6px; }
+  .signal .word { font-size:30px; font-weight:bold; padding:6px; margin:6px 0; }
+  .KAUFEN { background:var(--up); color:#000; } .BEOBACHTEN { background:var(--amber); color:#000; } .NICHT { background:var(--down); color:#000; }
+  .wl div { display:flex; justify-content:space-between; padding:2px 4px; cursor:pointer; }
+  .wl div:hover { background:#1a1a1a; }
+  .wl .x { color:var(--dim); margin-left:6px; }
+  .news a { color:var(--text); text-decoration:none; } .news a:hover { color:var(--amber); }
+  .news div { padding:3px 0; border-bottom:1px solid #161616; }
+  canvas { width:100%; height:220px; display:block; }
+  .note { color:var(--dim); font-size:11px; }
+  #msg { padding:40px; text-align:center; color:var(--amber); }
+</style>
+</head>
+<body>
+<div class="top">
+  <span>CLAUSBURG</span>
+  <input id="cmd" placeholder="TICKER EINGEBEN, Z.B. AAPL  SAP.DE  MSFT  →  ENTER = GO" autofocus>
+  <span id="clock"></span>
+</div>
+<div class="keys">
+  <span><b>ENTER</b>Analyse</span><span><b>F2</b>Zur Watchlist</span><span><b>F5</b>Neu laden</span>
+  <span>Deutsche Aktien: Endung .DE (z.B. SAP.DE, ALV.DE)</span>
+</div>
+<div class="wrap">
+  <div class="panel"><h2>WATCHLIST <span class="dim">F2 +</span></h2><div class="body wl" id="wl"></div></div>
+  <div id="out"><div id="msg">Ticker oben eingeben und Enter drücken.</div></div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
+const BLOCK_NAMES = { quartal:"QUARTALSZAHLEN", bewertung:"BEWERTUNG", quant:"QUANT / TECHNIK", news:"NEWS" };
+let current = null;
+
+function fmt(v, kind, cur) {
+  if (v === null || v === undefined) return '<span class="dim">n/a</span>';
+  if (kind === "text") return v;
+  if (kind === "pct") return (v * 100).toFixed(1) + "%";
+  if (kind === "int") return String(v);
+  if (kind === "price") return v.toFixed(2) + (cur ? " " + cur : "");
+  if (kind === "money") return big(v);
+  return Math.abs(v) >= 1000 ? big(v) : v.toFixed(2);
+}
+function big(v) {
+  if (v === null || v === undefined) return '<span class="dim">n/a</span>';
+  const a = Math.abs(v);
+  return a >= 1e12 ? (v/1e12).toFixed(2)+"T" : a >= 1e9 ? (v/1e9).toFixed(2)+"B" : a >= 1e6 ? (v/1e6).toFixed(1)+"M" : v.toFixed(2);
+}
+function color(score) { return score === null ? "#444" : score >= 0.65 ? "var(--up)" : score >= 0.4 ? "var(--amber)" : "var(--down)"; }
+function bar(score) { return `<span class="bar"><i style="width:${score === null ? 0 : score*100}%;background:${color(score)}"></i></span>`; }
+
+function metricTable(list, cur) {
+  return "<table>" + list.map(m => `<tr title="${m.note || ""}"><td>${m.name}</td><td>${fmt(m.value, m.fmt, cur)}</td><td>${bar(m.score)}</td></tr>`).join("") + "</table>";
+}
+
+async function load(sym) {
+  sym = sym.trim().toUpperCase();
+  if (!sym) return;
+  $("#out").innerHTML = `<div id="msg">LADE ${sym} …</div>`;
+  const r = await fetch("/api/analyze/" + encodeURIComponent(sym));
+  const d = await r.json();
+  if (!r.ok) { $("#out").innerHTML = `<div id="msg" class="down">${d.error}</div>`; return; }
+  current = d; render(d); saveSignal(d);
+}
+
+function render(d) {
+  const cls = d.signal.split(" ")[0];
+  const chg = d.change_pct;
+  const scores = Object.keys(BLOCK_NAMES).map(k => [k, d.scores[k]]).map(([k, v]) =>
+    `<tr><td>${BLOCK_NAMES[k]}</td><td>${v === null ? '<span class="dim">n/a</span>' : v}</td><td>${bar(v === null ? null : v/100)}</td></tr>`).join("");
+  const q = d.quarters.map(r => `<tr><td>${r.date}</td><td>${big(r.revenue)}</td><td>${big(r.gross_profit)}</td><td>${big(r.net_income)}</td><td>${r.eps === null ? "n/a" : r.eps.toFixed(2)}</td><td>${fmt(r.net_margin, "pct")}</td></tr>`).join("");
+  const news = d.news.map(n => `<div><span class="${n.sentiment > 0 ? "up" : n.sentiment < 0 ? "down" : "dim"}">${n.sentiment > 0 ? "▲" : n.sentiment < 0 ? "▼" : "■"}</span>
+     <span class="dim">${esc(n.date)} ${esc(n.source)}</span><br><a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.title)}</a></div>`).join("") || '<span class="dim">Keine News</span>';
+
+  $("#out").innerHTML = `
+  <div class="main">
+    <div class="panel span3"><h2>${d.symbol} <span>${[d.exchange, d.sector, d.industry].filter(Boolean).join(" · ")}</span></h2><div class="body">
+      <div class="amber" style="font-size:16px">${d.name || d.symbol}</div>
+      <span class="big">${fmt(d.price, "num")}</span> <span class="dim">${d.currency || ""}</span>
+      <span class="${chg >= 0 ? "up" : "down"}" style="font-size:16px"> ${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</span>
+      <div class="dim" style="margin-top:4px">MKT CAP ${big(d.market_cap)} &nbsp; 52W ${fmt(d.low52,"num")} – ${fmt(d.high52,"num")}</div>
+    </div></div>
+    <div class="panel"><h2>SIGNAL</h2><div class="signal">
+      <div class="word ${cls}">${d.signal}</div>
+      <div>SCORE <span class="amber big">${d.total ?? "n/a"}</span><span class="dim">/100</span></div>
+      <div class="note" style="margin-top:6px">${d.reason}</div>
+    </div></div>
+
+    <div class="panel span3"><h2>KURS 2J <span class="dim">Close, adjustiert</span></h2><div class="body"><canvas id="chart"></canvas></div></div>
+    <div class="panel"><h2>SCORE NACH BEREICH</h2><div class="body"><table>${scores}</table>
+      <div class="note" style="margin-top:6px">Gewichtung: Quartal 30% · Bewertung 30% · Quant 25% · News 15%.<br>≥65 KAUFEN · 45–64 BEOBACHTEN · &lt;45 NICHT KAUFEN</div></div></div>
+
+    ${Object.keys(BLOCK_NAMES).map(k => `<div class="panel"><h2>${BLOCK_NAMES[k]} <span>${d.scores[k] ?? "n/a"}</span></h2><div class="body">${metricTable(d.blocks[k], d.currency)}</div></div>`).join("")}
+
+    <div class="panel span2"><h2>QUARTALE</h2><div class="body"><table>
+      <tr><th>Stichtag</th><th>Umsatz</th><th>Bruttogewinn</th><th>Nettogewinn</th><th>EPS</th><th>Marge</th></tr>${q}</table></div></div>
+    <div class="panel span2"><h2>NEWS <span class="dim">▲ positiv ▼ negativ</span></h2><div class="body news">${news}</div></div>
+    <div class="panel span4"><div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Yahoo-Finance-Daten und kann fehlerhaft oder veraltet sein.</div></div>
+  </div>`;
+  drawChart(d.chart);
+}
+
+function drawChart(pts) {
+  const c = $("#chart"); if (!c || !pts.length) return;
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const ys = pts.map(p => p.c), min = Math.min(...ys), max = Math.max(...ys), pad = 30;
+  const X = i => pad + i * (w - pad - 4) / (pts.length - 1), Y = v => 6 + (h - 24) * (1 - (v - min) / (max - min || 1));
+  g.strokeStyle = "#222"; g.fillStyle = "#8a8a8a"; g.font = "10px monospace";
+  for (let k = 0; k <= 4; k++) { const v = min + (max - min) * k / 4; g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.fillText(v.toFixed(0), 0, Y(v) + 3); }
+  [0, Math.floor(pts.length/2), pts.length-1].forEach(i => g.fillText(pts[i].d, Math.min(X(i), w - 62), h - 2));
+  const sma = (n) => ys.map((_, i) => i < n - 1 ? null : ys.slice(i - n + 1, i + 1).reduce((a, b) => a + b) / n);
+  const line = (arr, col) => { g.strokeStyle = col; g.lineWidth = 1.3; g.beginPath(); let s = false;
+    arr.forEach((v, i) => { if (v === null) return; s ? g.lineTo(X(i), Y(v)) : g.moveTo(X(i), Y(v)); s = true; }); g.stroke(); };
+  line(ys, "#ffa028"); line(sma(50), "#4fa3ff"); line(sma(200), "#c050ff");
+  g.fillStyle = "#4fa3ff"; g.fillText("SMA50", w - 110, 14); g.fillStyle = "#c050ff"; g.fillText("SMA200", w - 60, 14);
+}
+
+// Watchlist (im Browser gespeichert)
+const WL = () => JSON.parse(localStorage.getItem("wl") || "{}");
+function saveSignal(d) { const wl = WL(); if (d.symbol in wl) { wl[d.symbol] = { s: d.signal, t: d.total }; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); } }
+function addWL() { if (!current) return; const wl = WL(); wl[current.symbol] = { s: current.signal, t: current.total }; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); }
+function delWL(sym) { const wl = WL(); delete wl[sym]; localStorage.setItem("wl", JSON.stringify(wl)); renderWL(); }
+function renderWL() {
+  const wl = WL();
+  $("#wl").innerHTML = Object.entries(wl).map(([k, v]) => {
+    const c = v.s === "KAUFEN" ? "up" : v.s === "BEOBACHTEN" ? "amber" : "down";
+    return `<div onclick="load('${k}')"><span>${k}</span><span><span class="${c}">${v.t ?? ""}</span><span class="x" onclick="event.stopPropagation();delWL('${k}')">×</span></span></div>`;
+  }).join("") || '<span class="dim">Leer. Aktie laden, dann F2.</span>';
+}
+
+$("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { load(e.target.value); e.target.select(); } });
+document.addEventListener("keydown", e => {
+  if (e.key === "F2") { e.preventDefault(); addWL(); }
+  if (e.key === "F5" && current) { e.preventDefault(); load(current.symbol); }
+});
+setInterval(() => $("#clock").textContent = new Date().toLocaleString("de-DE"), 1000);
+renderWL();
+window.addEventListener("resize", () => current && drawChart(current.chart));
+</script>
+</body>
+</html>
