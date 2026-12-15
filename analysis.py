@@ -4,6 +4,7 @@ Alle Funktionen hier sind rein (keine Netzwerkzugriffe), damit sie testbar sind.
 Eingaben sind pandas-DataFrames im Format von yfinance (Zeilen = Posten, Spalten = Stichtage, neueste zuerst).
 """
 import math
+import re
 import numpy as np
 import pandas as pd
 
@@ -256,6 +257,13 @@ def headline_sentiment(text):
     return 0 if p == n else (1 if p > n else -1)
 
 
+def short_summary(text, limit=180):
+    """Kurzfassung: HTML entfernen, erster Satz, max. `limit` Zeichen."""
+    text = " ".join(re.sub(r"<[^>]+>", " ", text or "").split())
+    first = re.split(r"(?<=[.!?])\s", text, maxsplit=1)[0]
+    return first if len(first) <= limit else first[:limit].rsplit(" ", 1)[0] + " …"
+
+
 def parse_news(raw):
     """yfinance liefert je nach Version zwei Formate; beide werden unterstützt."""
     out = []
@@ -269,11 +277,13 @@ def parse_news(raw):
         date = c.get("pubDate") or c.get("providerPublishTime")
         if isinstance(date, (int, float)):
             date = pd.Timestamp(date, unit="s").isoformat()
+        summary = c.get("summary") or c.get("description") or ""
         out.append({
             "title": title,
+            "summary": short_summary(summary),
             "source": prov.get("displayName") if isinstance(prov, dict) else c.get("publisher"),
             "url": url, "date": str(date or "")[:16].replace("T", " "),
-            "sentiment": headline_sentiment(title + " " + (c.get("summary") or "")),
+            "sentiment": headline_sentiment(title + " " + summary),
         })
     return out
 

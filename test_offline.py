@@ -29,6 +29,7 @@ class FakeTicker:
                    "Retained Earnings", "Total Liabilities Net Minority Interest", "Working Capital"])
         self.cashflow = pd.DataFrame({Y[0]: [8e9, 7e9]}, index=["Operating Cash Flow", "Free Cash Flow"])
         self.news = [{"content": {"title": "Testfirma beats estimates, raises guidance", "pubDate": "2026-12-14T10:00:00Z",
+                                  "summary": "<p>Testfirma reported record revenue.</p> Shares rose 5% after hours.",
                                   "provider": {"displayName": "Wire"}, "canonicalUrl": {"url": "https://example.com"}}},
                      {"title": "Regulator opens probe into <script>Testfirma</script>", "publisher": "X", "link": "https://example.com",
                       "providerPublishTime": 1765700000}]
@@ -54,5 +55,7 @@ d = r.get_json()
 assert r.status_code == 200, d
 assert d["signal"] in ("KAUFEN", "BEOBACHTEN", "NICHT KAUFEN") and 0 <= d["total"] <= 100
 assert all(v is not None for v in d["scores"].values()), d["scores"]
+assert d["news"][0]["summary"] == "Testfirma reported record revenue." and d["news"][1]["summary"] == ""
+assert len(A.short_summary("wort " * 100)) <= 182
 assert len(d["quarters"]) == 5 and len(d["news"]) == 2 and len(d["chart"]) == 500
 print("OK", d["signal"], d["total"], d["scores"])
