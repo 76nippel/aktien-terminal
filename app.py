@@ -1,8 +1,8 @@
 """Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000"""
 import math
 import time
+import traceback
 import webbrowser
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Timer
 
@@ -55,21 +55,23 @@ def analyze(symbol):
 
 @app.get("/api/overview")
 def overview():
-    """Startseite: alle Aktien aus startseite.txt plus Watchlist-Ticker (?extra=A,B) bewerten."""
+    """Startseite: Ticker aus startseite.txt plus Watchlist (?extra=A,B). Bewertet wird im Browser Aktie für Aktie."""
     if request.args.get("fresh"):
         _cache.clear()
     lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
     syms = [l.split("#")[0].strip().upper() for l in lines] + request.args.get("extra", "").upper().split(",")
-    syms = list(dict.fromkeys(s for s in syms if s))  # Duplikate/Leerzeilen raus, Reihenfolge bleibt
-    with ThreadPoolExecutor(4) as pool:  # nur 4 parallel, sonst blockt Yahoo
-        results = list(pool.map(analyze_cached, syms))
-    rows = [{k: d.get(k) for k in ("symbol", "name", "price", "currency", "change_pct", "total", "signal")}
-            for d, status in results if status == 200]
-    rows.sort(key=lambda r: -(r["total"] or 0))
-    return jsonify({"rows": rows, "failed": [s for s, (_, st) in zip(syms, results) if st != 200]})
+    return jsonify({"symbols": list(dict.fromkeys(s for s in syms if s))})  # Duplikate/Leerzeilen raus
 
 
 def analyze_symbol(symbol):
+    try:
+        return _analyze_symbol(symbol)
+    except Exception as e:  # eine kaputte Aktie darf die Seite nicht abstürzen lassen
+        traceback.print_exc()
+        return {"error": f"Fehler bei {symbol}: {e}"}, 500
+
+
+def _analyze_symbol(symbol):
     t = yf.Ticker(symbol)
     try:
         info = t.info or {}
