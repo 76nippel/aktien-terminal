@@ -1,5 +1,6 @@
-"""Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000"""
+"""Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000 (im Heim-WLAN auch unter PC-IP:5000)"""
 import math
+import socket
 import webbrowser
 from threading import Timer
 
@@ -79,4 +80,14 @@ def analyze(symbol):
 
 if __name__ == "__main__":
     Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:5000")).start()
-    app.run(host="127.0.0.1", port=5000)  # nur lokal erreichbar
+    try:  # eigene WLAN-IP herausfinden; UDP-connect verschickt nichts
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("8.8.8.8", 80))
+        ip = s.getsockname()[0]
+        s.close()
+    except OSError:
+        ip = None
+    print("\n  Am PC:      http://127.0.0.1:5000")
+    print(f"  Am iPad:    http://{ip}:5000   (gleiches WLAN, PC muss laufen)\n" if ip else "  iPad-Adresse nicht gefunden (kein Netzwerk?)\n")
+    # 0.0.0.0 = auch fuer andere Geraete im Heim-WLAN erreichbar; Windows-Firewall nur "Private Netzwerke" erlauben
+    app.run(host="0.0.0.0", port=5000)
