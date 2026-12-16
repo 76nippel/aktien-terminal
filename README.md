@@ -74,7 +74,7 @@ Einmalig einrichten (geht auch am iPad):
 1. https://render.com öffnen → **Get Started** → **GitHub** wählen und mit deinem GitHub-Konto anmelden. Keine Kreditkarte nötig.
 2. Oben **+ New** → **Blueprint** tippen.
 3. Bei „Connect a repository“ `76nippel/aktien-terminal` auswählen (falls es fehlt: „Configure GitHub“ → Zugriff auf das Repo erlauben) → **Connect**.
-4. Render zeigt den Dienst `clausburg-terminal` und fragt nach **APP_PASSWORT**: ein eigenes Passwort eintragen.
+4. Render zeigt den Dienst `clausburg-terminal` und fragt nach **APP_PASSWORT**: ein eigenes Passwort eintragen. Bei **FINNHUB_KEY** deinen Finnhub-Schlüssel einfügen (oder leer lassen).
 5. **Deploy Blueprint** tippen und 3–5 Minuten warten.
 6. Links auf `clausburg-terminal` tippen, oben steht deine Adresse `https://clausburg-terminal….onrender.com`. Öffnen, beim Benutzernamen irgendwas eingeben, beim Passwort dein Passwort. Tipp: Teilen → „Zum Home-Bildschirm“.
 

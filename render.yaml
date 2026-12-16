@@ -13,3 +13,5 @@ services:
         value: 3.12.8
       - key: APP_PASSWORT
         sync: false  # fragt Render beim Einrichten ab, steht nicht im Repo
+      - key: FINNHUB_KEY
+        sync: false  # optional: Finnhub-Schluessel, leer lassen geht auch
