@@ -97,6 +97,14 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]);
 const BLOCK_NAMES = { quartal:"QUARTALSZAHLEN", bewertung:"BEWERTUNG", quant:"QUANT / TECHNIK", news:"NEWS" };
 let current = null;
+async function getJSON(url) {  // kommt eine Fehlerseite statt Daten, eine verständliche Meldung zeigen
+  try {
+    const r = await fetch(url), t = await r.text();
+    try { return JSON.parse(t); } catch (e) {
+      return { error: `Server liefert keine Daten (HTTP ${r.status}). Meist läuft noch eine alte Version im Hintergrund: alle schwarzen Terminal-Fenster schließen und start.bat neu starten.` };
+    }
+  } catch (e) { return { error: e.message }; }
+}
 
 function fmt(v, kind, cur) {
   if (v === null || v === undefined) return '<span class="dim">n/a</span>';
@@ -567,7 +575,7 @@ async function quantView(sym) {
   setRedraw(() => {});
   $("#out").innerHTML = `<div id="msg">LADE MIKROSTRUKTUR ${esc(sym)} …</div>`;
   let d;
-  try { d = await (await fetch("/api/micro/" + encodeURIComponent(sym))).json(); } catch (e) { d = { error: e.message }; }
+  d = await getJSON("/api/micro/" + encodeURIComponent(sym));
   if (current !== run) return;
   if (d.error) { $("#out").innerHTML = `<div id="msg" class="down">${esc(d.error)}</div>`; return; }
   $("#out").innerHTML = `<div class="main">
@@ -632,7 +640,7 @@ function q3start(d) {
 }
 async function q3side(a) {  // 3D-Modell rechts neben der Aktien-Analyse
   let d;
-  try { d = await (await fetch("/api/micro/" + encodeURIComponent(a.symbol))).json(); } catch (e) { d = { error: e.message }; }
+  d = await getJSON("/api/micro/" + encodeURIComponent(a.symbol));
   if (current !== a) return;
   if (d.error) { $("#q3side").innerHTML = `<h2>MIKROSTRUKTUR 3D</h2><div class="body note down">${esc(d.error)}</div>`; return; }
   $("#q3side").innerHTML = q3head("", `<button class="btn" onclick="quantView('${esc(a.symbol)}')" title="Vollbild (F6)">⛶</button>`)
@@ -727,10 +735,9 @@ function draw3D(c, st) {  // Fläche über einem Raster: st.grid() [x][y], Besch
 
 // Quant-Grafiken unter dem Kurs-Chart: Volatilitäts-Oberfläche, Monte-Carlo-Fächer, Korrelations-Netz
 async function qgraphs(a) {
-  const get = async url => { try { return await (await fetch(url)).json(); } catch (e) { return { error: e.message }; } };
   const show = (id, html) => { if (current === a) $(id).innerHTML = html; return current === a; };
   const S = encodeURIComponent(a.symbol), pc = v => (v * 100).toFixed(1) + "%";
-  get("/api/volsurface/" + S).then(v => {
+  getJSON("/api/volsurface/" + S).then(v => {
     if (v.error) return show("#qg-vol", `<div class="note" style="padding:20px">${esc(v.error)}</div>`);
     const skew = v.iv[0][0] - v.iv[0][v.money.length - 1];
     if (!show("#qg-vol", `<canvas id="qg-vol-c" style="height:340px;cursor:grab;touch-action:none"></canvas>
@@ -741,7 +748,7 @@ async function qgraphs(a) {
     spin($("#qg-vol-c"), { yaw: -2.3, pitch: 0.5, zoom: 1, auto: true, grid: () => v.iv, xl: v.days.map(d => d + "T"),
       yl: v.money.map(m => (m * 100).toFixed(0) + "%"), title: () => "IMPLIZITE VOLA JE LAUFZEIT UND STRIKE" }, draw3D);
   });
-  get("/api/montecarlo/" + S).then(m => {
+  getJSON("/api/montecarlo/" + S).then(m => {
     if (m.error) return show("#qg-mc", `<div class="note" style="padding:20px">${esc(m.error)}</div>`);
     if (!show("#qg-mc", `<canvas id="qg-mc-c" style="height:340px"></canvas>
       <div class="note">Grau = vergangene 6 Monate. Fächer: dunkel 25–75 %, hell 5–95 % der Pfade, Linie = Median. Annahme: Rendite und Schwankung wie im letzten Jahr.</div>
@@ -750,7 +757,7 @@ async function qgraphs(a) {
       <tr title="In 5 % der Pfade ist der Verlust mindestens so groß"><td>Value at Risk 95 %</td><td class="down">−${pc(m.var95)}</td></tr></table>`)) return;
     const c = $("#qg-mc-c"); new ResizeObserver(() => drawFan(c, m, a.chart.slice(-126).map(p => p.c))).observe(c);
   });
-  get(`/api/corrnet/${S}?extra=${encodeURIComponent(Object.keys(WL()).join(","))}`).then(n => {
+  getJSON(`/api/corrnet/${S}?extra=${encodeURIComponent(Object.keys(WL()).join(","))}`).then(n => {
     if (n.error) return show("#qg-net", `<div class="note" style="padding:20px">${esc(n.error)}</div>`);
     const li = x => x.map(p => `<span class="amber" style="cursor:pointer" onclick="load('${esc(p.symbol)}')">${esc(p.symbol)}</span> ${p.corr.toFixed(2)}`).join(" · ");
     if (!show("#qg-net", `<canvas id="qg-net-c" style="height:340px;cursor:grab;touch-action:none"></canvas>
