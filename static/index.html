@@ -183,8 +183,9 @@ function render(d) {
   <div class="main">
     <div class="panel span3"><h2>${d.symbol} <span>${[d.exchange, d.sector, d.industry].filter(Boolean).join(" · ")}</span></h2><div class="body">
       <div class="amber" style="font-size:16px">${d.name || d.symbol}</div>
-      <span class="big">${fmt(d.price, "num")}</span> <span class="dim">${d.currency || ""}</span>
-      <span class="${chg >= 0 ? "up" : "down"}" style="font-size:16px"> ${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</span>
+      <span class="big" id="live-price">${fmt(d.price, "num")}</span> <span class="dim">${d.currency || ""}</span>
+      <span id="live-chg" class="${chg >= 0 ? "up" : "down"}" style="font-size:16px"> ${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</span>
+      <span id="live-time" class="dim"></span>
       <button class="btn" style="float:right" onclick="quantView('${esc(d.symbol)}')">QUANT 3D (F6)</button>
       <div class="dim" style="margin-top:4px">MKT CAP ${big(d.market_cap)} &nbsp; 52W ${fmt(d.low52,"num")} – ${fmt(d.high52,"num")}</div>
     </div></div>
@@ -194,7 +195,8 @@ function render(d) {
       <div class="note" style="margin-top:6px">${d.reason}</div>
     </div></div>
 
-    <div class="panel span3"><h2>KURS 2J <span class="dim">mit 50- und 200-Tage-Linie</span></h2><div class="body"><canvas id="chart"></canvas></div></div>
+    <div class="panel span3"><h2>KURS <span id="chart-info" class="dim"></span><span style="float:right">${RANGES.map(([k, l]) =>
+      `<button class="btn rbtn" id="r-${k}" onclick="setRange('${k}')">${l}</button>`).join("")}</span></h2><div class="body"><canvas id="chart"></canvas></div></div>
     <div class="panel"><h2>SCORE NACH BEREICH</h2><div class="body"><table>${scores}</table>
       <div class="note" style="margin-top:6px">Gewichtung: Quartal 30% · Bewertung 30% · Quant 25% · News 15%.<br>≥65 KAUFEN · 45–64 BEOBACHTEN · &lt;45 NICHT KAUFEN</div></div></div>
 
@@ -210,8 +212,47 @@ function render(d) {
       <button class="btn" onclick="runBt('${esc(d.symbol)}')">BACKTEST STARTEN</button> <span class="note">rechnet das Signal Tag für Tag nach, dauert etwa 10–30 Sekunden</span></div></div>
     <div class="panel span4"><div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Daten (Yahoo Finance, ergänzt um Google News, SEC und optional Finnhub) und kann fehlerhaft oder veraltet sein.</div></div>
   </div>`;
-  setRedraw(() => drawChart(d.chart));
+  ticks = []; setRange(chartR);
 }
+
+// Kurs-Chart mit Zeiträumen: LIVE (alle 2 s) bis MAX. 2J kommt schon mit der Analyse und hat die SMA-Linien.
+const RANGES = [["live", "LIVE"], ["1d", "1T"], ["5d", "5T"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1J"], ["2y", "2J"], ["5y", "5J"], ["max", "MAX"]];
+let chartR = "2y", ticks = [], liveN = 0;
+const hms = t => new Date(t * 1000).toLocaleTimeString("de-DE");
+async function setRange(r) {
+  const d = current; if (!d?.chart) return;
+  chartR = r;
+  document.querySelectorAll(".rbtn").forEach(b => b.style.background = b.id === "r-" + r ? "#3a2808" : "");
+  const info = t => $("#chart-info").textContent = t;
+  if (r === "2y") { info("2 Jahre, Tageskurse mit 50- und 200-Tage-Linie"); return setRedraw(() => drawChart(d.chart)); }
+  if (r === "live") { info("Kurs alle 2 Sekunden, letzte 15 Minuten"); return setRedraw(drawLive); }
+  info("lade …");
+  const res = await fetch(`/api/chart/${encodeURIComponent(d.symbol)}?r=${r}`), j = await res.json();
+  if (current !== d || chartR !== r) return;  // inzwischen anderer Zeitraum/Aktie
+  if (!res.ok) { info(j.error); return setRedraw(() => drawLines("chart", [], [])); }
+  const opt = j.intraday ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" } : { dateStyle: "short" };
+  info(j.intraday ? (r === "1d" ? "Minutenkurse heute, aktualisiert alle 30 s" : "Intraday-Kurse") : "");
+  setRedraw(() => drawLines("chart", j.pts.map(p => new Date(p.t * 1000).toLocaleString("de-DE", opt)), [{ v: j.pts.map(p => p.c), col: "#ffa028", name: "KURS" }]));
+}
+function drawLive() {
+  drawLines("chart", ticks.map(x => hms(x.t)), [{ v: ticks.map(x => x.p), col: "#ffa028", name: "LIVE" }]);
+  if (ticks.length < 2) $("#chart-info").textContent = "sammle Live-Kurse … (Linie erscheint nach ein paar Sekunden)";
+}
+setInterval(async () => {  // Live-Ticker, solange eine Aktie offen und der Tab sichtbar ist
+  const d = current; if (!d?.chart || document.hidden) return;
+  try {
+    const r = await fetch(`/api/chart/${encodeURIComponent(d.symbol)}?r=live`); if (!r.ok || current !== d) return;
+    const q = await r.json(), now = Date.now() / 1000, last = ticks.length ? ticks[ticks.length - 1].p : d.price;
+    ticks.push({ t: now, p: q.p }); ticks = ticks.filter(x => x.t > now - 900);
+    const prev = d.change_pct == null ? null : d.price / (1 + d.change_pct / 100), chg = prev ? (q.p / prev - 1) * 100 : null;
+    $("#live-price").textContent = fmt(q.p, "num");
+    $("#live-price").style.color = q.p > last ? "var(--up)" : q.p < last ? "var(--down)" : "";
+    if (chg !== null) { $("#live-chg").textContent = ` ${chg >= 0 ? "+" : ""}${chg.toFixed(2)}%`; $("#live-chg").className = chg >= 0 ? "up" : "down"; }
+    $("#live-time").textContent = ` LIVE · letzter Handel ${hms(q.t)}`;
+    if (chartR === "live") { $("#chart-info").textContent = "Kurs alle 2 Sekunden, letzte 15 Minuten"; redraw(); }
+    if (chartR === "1d" && ++liveN % 15 === 0) setRange("1d");
+  } catch (e) {}
+}, 2000);
 
 const na = '<span class="dim">n/a</span>';
 const deDate = s => s ? new Date(s).toLocaleDateString("de-DE") : na;
@@ -283,15 +324,16 @@ async function runBt(sym) {
 let redraw = () => {};
 function setRedraw(f) { redraw = f; f(); }
 function drawLines(id, labels, series) {
-  const c = $("#" + id); if (!c || labels.length < 2) return;
+  const c = $("#" + id); if (!c) return;
   const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
-  c.width = w * dpr; c.height = h * dpr;
+  c.width = w * dpr; c.height = h * dpr;  // leert die Fläche
+  if (labels.length < 2) return;
   const g = c.getContext("2d"); g.scale(dpr, dpr);
-  const all = series.flatMap(s => s.v).filter(v => v != null), min = Math.min(...all), max = Math.max(...all), pad = 34;
+  const all = series.flatMap(s => s.v).filter(v => v != null), min = Math.min(...all), max = Math.max(...all), pad = 46;
   const X = i => pad + i * (w - pad - 4) / (labels.length - 1), Y = v => 6 + (h - 24) * (1 - (v - min) / (max - min || 1));
   g.strokeStyle = "#222"; g.fillStyle = "#8a8a8a"; g.font = "10px monospace";
-  for (let k = 0; k <= 4; k++) { const v = min + (max - min) * k / 4; g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.fillText(v.toFixed(0), 0, Y(v) + 3); }
-  [0, Math.floor(labels.length / 2), labels.length - 1].forEach(i => g.fillText(labels[i], Math.min(X(i), w - 62), h - 2));
+  for (let k = 0; k <= 4; k++) { const v = min + (max - min) * k / 4; g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.fillText(v.toFixed(max - min < 20 ? 2 : 0), 0, Y(v) + 3); }
+  [0, Math.floor(labels.length / 2), labels.length - 1].forEach(i => g.fillText(labels[i], Math.min(X(i), w - g.measureText(labels[i]).width - 2), h - 2));
   let lx = w - 4;
   series.slice().reverse().forEach(s => {
     g.strokeStyle = s.col; g.lineWidth = 1.3; g.beginPath(); let on = false;

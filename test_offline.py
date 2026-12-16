@@ -195,3 +195,14 @@ appmod.yf.Ticker = lambda s: type("T", (), {"history": lambda self, **kw: bars})
 r = appmod.app.test_client().get("/api/micro/test")
 assert r.status_code == 200 and r.get_json()["symbol"] == "TEST", r.get_json()
 print("OK Mikrostruktur", {x: round(y, 4) for x, y in k.items() if isinstance(y, float)})
+
+# Kurs-Chart je Zeitraum und Live-Kurs
+appmod.yf.Ticker = FakeTicker
+c = appmod.app.test_client()
+j = c.get("/api/chart/test?r=max").get_json()
+assert len(j["pts"]) == 500 and not j["intraday"] and j["pts"][0]["t"] < j["pts"][-1]["t"], j
+assert c.get("/api/chart/test?r=10s").status_code == 400
+FakeTicker.history_metadata = {"regularMarketPrice": 101.25, "regularMarketTime": 1765900000}
+j = c.get("/api/chart/test?r=live").get_json()
+assert j == {"p": 101.25, "t": 1765900000}, j
+print("OK Kurs-Chart", len(appmod.RANGES), "Zeitraeume + live")

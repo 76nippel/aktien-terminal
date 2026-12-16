@@ -165,6 +165,44 @@ def _analyze_symbol(symbol):
     }), 200
 
 
+# Zeitraum -> (Yahoo-Periode, Balkenbreite, Cache-Sekunden). Yahoo liefert höchstens 1-Minuten-Balken.
+RANGES = {"1d": ("1d", "1m", 20), "5d": ("5d", "5m", 60), "1mo": ("1mo", "30m", 300), "6mo": ("6mo", "1d", 3600),
+          "1y": ("1y", "1d", 3600), "5y": ("5y", "1wk", 3600), "max": ("max", "1mo", 3600)}
+_charts = {}
+
+
+@app.get("/api/chart/<symbol>")
+def chart_route(symbol):
+    """Kursverlauf für einen Zeitraum (?r=1d … max) oder mit ?r=live nur der aktuelle Kurs für den Live-Ticker."""
+    symbol, r = symbol.upper(), request.args.get("r", "1y")
+    if r != "live" and r not in RANGES:
+        return jsonify({"error": f"Unbekannter Zeitraum {r}"}), 400
+    hit = _charts.get((symbol, r))
+    if hit and time.time() - hit[0] < (2 if r == "live" else RANGES[r][2]):  # live: alle 2 s neu, schont Yahoo
+        return jsonify(hit[1])
+    try:
+        t = yf.Ticker(symbol)
+        if r == "live":
+            h = t.history(period="1d", interval="1m")
+            meta = getattr(t, "history_metadata", None) or {}
+            if not meta.get("regularMarketPrice") and h.empty:
+                return jsonify({"error": f"Kein Live-Kurs für {symbol}"}), 404
+            out = {"p": meta.get("regularMarketPrice") or float(h["Close"].dropna().iloc[-1]),
+                   "t": meta.get("regularMarketTime") or int(h.index[-1].timestamp())}
+        else:
+            period, interval, _ = RANGES[r]
+            h = t.history(period=period, interval=interval, auto_adjust=True)["Close"].dropna()
+            if h.empty:
+                return jsonify({"error": f"Keine Kursdaten für {symbol} ({r})"}), 404
+            out = {"pts": [{"t": int(ts.timestamp()), "c": float(c)} for ts, c in h.items()], "intraday": interval[-1] == "m"}
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"{symbol}: {e}"}), 500
+    out = clean(out)
+    _charts[(symbol, r)] = (time.time(), out)
+    return jsonify(out)
+
+
 def index_for(symbol):
     return ("^GDAXI", "DAX") if symbol.upper().endswith((".DE", ".F")) else ("^GSPC", "S&P 500")
 
