@@ -7,13 +7,13 @@ import time
 
 START = 1000.0
 RISK = 0.015         # max. 1,5% des Kontos Verlust je Trade, wenn der Stop greift
-MAX_POS = 5          # höchstens 5 Aktien gleichzeitig
+MAX_POS = 5          # höchstens 5 Werte gleichzeitig (Aktien, Devisen, Krypto, Rohstoffe)
 MAX_LEV = 2.0        # Hebel: alle Positionen zusammen höchstens 2x Kontowert
 STOP_X = 2.5         # Stop-Abstand = 2,5 x durchschnittliche Tagesbewegung ...
 STOP_MIN, STOP_MAX = 0.04, 0.12  # ... aber zwischen 4% und 12%
 CRV = 2.0            # Kursziel = 2 x Stop-Abstand (Chance/Risiko 2:1)
 MAX_DAYS = 30        # Swing: spätestens nach 30 Tagen verkaufen
-FEE = 0.001          # 0,1% Gebühr je Kauf/Verkauf
+FEE = 1.0            # 1 $ Gebühr je Order (Kauf und Verkauf je 1 $)
 MARGIN_RATE = 0.06   # 6% Zinsen p.a. auf geliehenes Geld (negatives Cash)
 DD_STOP = 0.80       # Konto unter 80% vom Höchststand: keine neuen Käufe
 COOLDOWN = 3 * 86400  # nach Verkauf 3 Tage nicht wieder dieselbe Aktie kaufen
@@ -48,8 +48,8 @@ def equity(s):
 
 def _sell(s, sym, price, why, now):
     p = s["positions"].pop(sym)
-    s["cash"] += p["qty"] * price * (1 - FEE)
-    pnl = p["qty"] * (price * (1 - FEE) - p["entry"] * (1 + FEE))
+    s["cash"] += p["qty"] * price - FEE
+    pnl = p["qty"] * (price - p["entry"]) - 2 * FEE
     s["trades"].append({"symbol": sym, "name": p["name"], "qty": p["qty"], "entry": p["entry"], "exit": price,
                         "opened": p["opened"], "closed": now, "pnl": pnl, "pnl_pct": price / p["entry"] - 1, "why": why})
 
@@ -93,7 +93,7 @@ def step(s, quotes, now=None):
             if size < 10:  # unter 10 $ lohnt nicht
                 break
             price = q["price"]
-            s["cash"] -= size * (1 + FEE)
+            s["cash"] -= size + FEE
             stop = price * (1 - q["stop_pct"])
             s["positions"][sym] = {"name": q["name"], "qty": size / price, "entry": price, "last": price, "high": price,
                                    "stop": stop, "stop0": stop, "target": price * (1 + CRV * q["stop_pct"]),

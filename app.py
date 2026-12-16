@@ -481,18 +481,21 @@ def paper_load():
 
 
 def paper_run():
-    """Alle Startseiten-Aktien bewerten, dann einen Handelsdurchlauf machen und speichern."""
+    """Alle Startseiten-Aktien plus Forex, Krypto, Rohstoffe bewerten, dann einen Handelsdurchlauf machen und speichern."""
     with _paper_lock:
         s = paper_load()
         lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
-        syms = list(dict.fromkeys(l.split("#")[0].strip().upper() for l in lines if l.split("#")[0].strip()))
+        syms = [l.split("#")[0].strip().upper() for l in lines if l.split("#")[0].strip()]
+        syms += [x for k in MK.ASSETS for x in MK.asset_list(k)["symbols"]]  # Forex, Krypto, Rohstoffe mit handeln
         quotes = {}
         for sym in dict.fromkeys(syms + list(s["positions"])):  # offene Positionen immer mit bewerten
             d, status = analyze_cached(sym)
             if status != 200 or not d.get("price") or not d.get("signal"):
                 continue
             try:
-                quotes[sym] = paper.quote_from_analysis(d, fx_usd(d.get("currency")))
+                # Devisenpaare: Kursänderung des Paares zählt, nicht in USD umrechnen
+                fx = 1.0 if MK.kind_of(sym) == "forex" else fx_usd(d.get("currency"))
+                quotes[sym] = paper.quote_from_analysis(d, fx)
             except Exception:  # Wechselkurs fehlt: Aktie diesmal auslassen
                 traceback.print_exc()
         paper.step(s, quotes)
