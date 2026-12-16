@@ -23,6 +23,17 @@ Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ f
 - **Branchenvergleich:** KGV, Forward-KGV, EV/EBITDA und KBV neben allen schon geladenen Aktien aus demselben Sektor. Im Score wird das KGV gegen ein typisches Branchen-KGV bewertet (Richtwerte in `analysis.py`, `SECTOR_PE`), nicht mehr absolut.
 - **Backtest:** Knopf BACKTEST STARTEN rechnet das Signal für die letzten Jahre Tag für Tag nach und zeigt, wie es nach KAUFEN-Signalen weiterging, im Vergleich zu Kaufen & Halten und zum DAX bzw. S&P 500. Einschränkung: Kurs und Quant-Kennzahlen sind ehrlich nachgerechnet, Quartalszahlen und Bewertung zählen mit dem heutigen Stand, weil Yahoo keine alten Bilanzen liefert.
 
+## Weitere Datenquellen
+Neben Yahoo holt das Terminal kostenlos und ohne Anmeldung zusätzlich **Google News** (mehr Schlagzeilen für den News-Score) und bei US-Aktien die offiziellen Quartalszahlen der US-Börsenaufsicht **SEC**. Im Feld **DATENQUELLEN** jeder Analyse steht, welche Quelle geantwortet hat, und ob Yahoo-Zahlen zur zweiten Quelle passen (✓) oder deutlich abweichen (⚠).
+
+Optional, ebenfalls kostenlos: **Finnhub** (zweiter Kurs, KGV, Analysten-Empfehlungen, mehr News, vor allem für US-Aktien).
+1. Auf finnhub.io oben rechts **Get free API key** klicken und mit E-Mail registrieren.
+2. Im Dashboard den angezeigten **API Key** kopieren.
+3. Im Ordner `aktien-terminal` eine neue Textdatei `finnhub_key.txt` anlegen, nur den Schlüssel hineinkopieren, speichern.
+4. `start.bat` neu starten. Online (Render) stattdessen die Umgebungsvariable `FINNHUB_KEY` setzen.
+
+Ohne Schlüssel oder wenn eine Quelle ausfällt, läuft alles wie bisher mit Yahoo weiter.
+
 ## Quant 3D (Mikrostruktur)
 Oben auf **QUANT 3D** klicken, `F6` drücken oder in der Analyse den Knopf **QUANT 3D**. Zeigt für den eingegebenen Ticker eine drehbare 3D-Landschaft aus 30-Minuten-Balken der letzten ~22 Handelstage:
 

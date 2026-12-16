@@ -18,6 +18,7 @@ import analysis as A
 import backtest
 import microstructure
 import paper
+import sources
 
 app = Flask(__name__, static_folder="static")
 
@@ -103,10 +104,14 @@ def analyze_symbol(symbol):
 
 def _analyze_symbol(symbol):
     t = yf.Ticker(symbol)
-    try:
-        info = t.info or {}
-    except Exception as e:
-        return {"error": f"Ticker nicht gefunden oder Yahoo nicht erreichbar: {e}"}, 404
+    for versuch in range(2):  # Yahoo hakt manchmal kurz: einmal nachfassen
+        try:
+            info = t.info or {}
+            break
+        except Exception as e:
+            if versuch:
+                return {"error": f"Ticker nicht gefunden oder Yahoo nicht erreichbar: {e}"}, 404
+            time.sleep(1)
     if not (info.get("currentPrice") or info.get("regularMarketPrice")):
         return {"error": f"Keine Kursdaten für {symbol}"}, 404
 
@@ -121,11 +126,17 @@ def _analyze_symbol(symbol):
     hist = safe(lambda: t.history(period="2y", auto_adjust=True))
     news = A.parse_news(safe(lambda: t.news))
     cal = safe(lambda: t.calendar)
+    extra_news, rec, checks, quellen = sources.gather(symbol, info, q_inc)  # füllt Yahoo-Lücken in info
+    news = sources.merge_news(news, extra_news)
+    if rec is None and info.get("recommendationMean"):
+        r = info["recommendationMean"]  # 1 = starker Kauf … 5 = Verkauf
+        rec = A.metric("Analysten-Konsens (Yahoo)", r, A.scale(r, 3.5, 1.8), "num",
+                       f"1 = Kaufen … 5 = Verkaufen, {info.get('numberOfAnalystOpinions') or '?'} Analysten")
 
     q_metrics, q_table = A.quarterly(q_inc, q_bal, q_cf)
     blocks = {
         "quartal": q_metrics,
-        "bewertung": A.valuation(info, inc, cf),
+        "bewertung": A.valuation(info, inc, cf) + ([rec] if rec else []),
         "quant": A.quant(info, hist, inc, bal, cf),
         "news": A.news_block(news),
     }
@@ -147,7 +158,7 @@ def _analyze_symbol(symbol):
         "high52": info.get("fiftyTwoWeekHigh"), "low52": info.get("fiftyTwoWeekLow"),
         "total": total, "signal": signal, "reason": reason,
         "scores": scores, "blocks": blocks,
-        "quarters": q_table, "news": news, "chart": chart,
+        "quarters": q_table, "news": news, "chart": chart, "checks": checks, "sources": quellen,
         "dates": A.dividend_dates(info, cal, dt.date.today()),
         "ratios": {"pe": info.get("trailingPE"), "fpe": info.get("forwardPE"), "ev_ebitda": info.get("enterpriseToEbitda"),
                    "pb": info.get("priceToBook"), "sector_pe": A.SECTOR_PE.get(info.get("sector"))},

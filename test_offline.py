@@ -54,6 +54,28 @@ assert A.verdict({"quartal": 80, "bewertung": 20, "quant": 90, "news": 90})[1] =
 assert A.verdict({"quartal": None, "bewertung": None, "quant": None, "news": None})[1] == "KEINE DATEN"
 assert A.dcf_value(-1, 1, 0.1) is None and A.dcf_value(1e9, 1e8, 0.05) > 0
 
+# Zusatzquellen ohne Internet: feste Antworten je Adresse
+import json, os
+import sources as S
+RSS = """<rss><channel><item><title>Testfirma beats estimates, raises guidance - Reuters</title><link>https://g.example/1</link>
+<pubDate>Mon, 15 Dec 2026 08:00:00 GMT</pubDate><source url="https://reuters.com">Reuters</source></item>
+<item><title>Testfirma shares plunge on fraud probe - Bloomberg</title><link>https://g.example/2</link>
+<pubDate>Tue, 16 Dec 2026 08:00:00 GMT</pubDate><source url="https://b.com">Bloomberg</source></item></channel></rss>"""
+SEC_Q = lambda v: json.dumps({"units": {"USD": [{"start": "2026-07-01", "end": "2026-09-30", "val": v, "filed": "2026-10-30"},
+                                                 {"start": "2026-01-01", "end": "2026-09-30", "val": 9 * v, "filed": "2026-10-30"}]}})
+FAKE = {"news.google.com": RSS, "company_tickers": json.dumps({"0": {"cik_str": 42, "ticker": "TEST"}}),
+        "CIK0000000042/us-gaap/RevenueFromContract": SEC_Q(12.1e9), "NetIncomeLoss": SEC_Q(1.5e9),
+        "finnhub.io/api/v1/quote": '{"c": 100.5}', "stock/metric": '{"metric": {"peTTM": 18.4}}',
+        "stock/recommendation": '[{"strongBuy": 5, "buy": 10, "hold": 4, "sell": 1, "strongSell": 0, "period": "2026-12-01"}]',
+        "company-news": '[{"headline": "Testfirma wins big contract", "summary": "", "source": "FH", "url": "u", "datetime": 1765800000}]'}
+def fake_fetch(url):
+    for k, v in FAKE.items():
+        if k in url:
+            return v
+    raise OSError("404 " + url)
+S.fetch = fake_fetch
+os.environ["FINNHUB_KEY"] = "test"
+
 # Kompletter API-Durchlauf mit Fake-Ticker
 appmod.yf.Ticker = FakeTicker
 r = appmod.app.test_client().get("/api/analyze/test")
@@ -61,9 +83,21 @@ d = r.get_json()
 assert r.status_code == 200, d
 assert d["signal"] in ("KAUFEN", "BEOBACHTEN", "NICHT KAUFEN") and 0 <= d["total"] <= 100
 assert all(v is not None for v in d["scores"].values()), d["scores"]
-assert d["news"][0]["summary"] == "Testfirma reported record revenue." and d["news"][1]["summary"] == ""
+by_title = {n["title"]: n for n in d["news"]}
+assert by_title["Testfirma beats estimates, raises guidance"]["summary"] == "Testfirma reported record revenue."
+assert by_title["Regulator opens probe into <script>Testfirma</script>"]["summary"] == ""
 assert len(A.short_summary("wort " * 100)) <= 182
-assert len(d["quarters"]) == 5 and len(d["news"]) == 2 and len(d["chart"]) == 500
+assert len(d["quarters"]) == 5 and len(d["chart"]) == 500
+# Zusatzquellen: Google-Dublette entfernt, neueste News zuerst, Abgleich mit SEC und Finnhub
+titles = [n["title"] for n in d["news"]]
+assert len(titles) == 4 and titles[0] == "Testfirma shares plunge on fraud probe" and titles.count("Testfirma beats estimates, raises guidance") == 1, titles
+ck = {c["field"]: c for c in d["checks"]}
+assert ck["Kurs"]["ok"] and ck["KGV"]["ok"] and ck["Umsatz letztes Quartal"]["ok"], ck
+assert ck["Nettogewinn letztes Quartal"]["ok"] is False  # Yahoo 1,8 Mrd vs. SEC 1,5 Mrd -> Warnung
+assert {s["name"]: s["ok"] for s in d["sources"]} == {"Google News": True, "SEC EDGAR": True, "Finnhub": True}
+assert any(m["name"] == "Analysten-Konsens (Finnhub)" and abs(m["value"] - 0.7) < 1e-9 for m in d["blocks"]["bewertung"])
+assert S.news_query("Apple Inc.", "AAPL") == '"Apple" stock when:14d' and S.sec_facts("SAP.DE") is None
+print("OK Zusatzquellen", [(c["field"], round(c["diff"], 3)) for c in d["checks"]])
 print("OK", d["signal"], d["total"], d["scores"])
 
 # Dividende/Termine, Branchenvergleich

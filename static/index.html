@@ -204,16 +204,27 @@ function render(d) {
       <tr><th>Stichtag</th><th>Umsatz</th><th>Bruttogewinn</th><th>Nettogewinn</th><th>EPS</th><th>Marge</th></tr>${q}</table></div></div>
     <div class="panel span2"><h2>NEWS <span class="dim"><b class="up">+</b> positiv <b class="down">−</b> negativ ○ neutral</span></h2><div class="body news">${news}</div></div>
     ${datesPanel(d)}
+    ${sourcesPanel(d)}
     ${peersPanel(d)}
     <div class="panel span4"><h2>BACKTEST <span class="dim">Wie hätten die Kaufsignale in den letzten Jahren abgeschnitten?</span></h2><div class="body" id="bt">
       <button class="btn" onclick="runBt('${esc(d.symbol)}')">BACKTEST STARTEN</button> <span class="note">rechnet das Signal Tag für Tag nach, dauert etwa 10–30 Sekunden</span></div></div>
-    <div class="panel span4"><div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Yahoo-Finance-Daten und kann fehlerhaft oder veraltet sein.</div></div>
+    <div class="panel span4"><div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Daten (Yahoo Finance, ergänzt um Google News, SEC und optional Finnhub) und kann fehlerhaft oder veraltet sein.</div></div>
   </div>`;
   setRedraw(() => drawChart(d.chart));
 }
 
 const na = '<span class="dim">n/a</span>';
 const deDate = s => s ? new Date(s).toLocaleDateString("de-DE") : na;
+function sourcesPanel(d) {
+  const st = (d.sources || []).map(s => `<div><b class="${s.ok === true ? "up" : s.ok === false ? "down" : "dim"}">${s.ok === true ? "●" : s.ok === false ? "✕" : "○"}</b> ${esc(s.name)} <span class="dim">${esc(s.note)}</span></div>`).join("");
+  const val = v => v === null || v === undefined ? na : Math.abs(v) >= 1e6 ? big(v) : v.toFixed(2);
+  const rows = (d.checks || []).map(c => `<tr><td>${esc(c.field)}</td><td>${val(c.yahoo)}</td><td>${val(c.other)} <span class="dim">${esc(c.source)}</span></td>
+    <td class="${c.ok === false ? "down" : c.ok ? "up" : "dim"}">${c.diff === null ? "–" : (c.ok ? "✓ " : "⚠ ") + (c.diff * 100).toFixed(1) + "%"}</td></tr>`).join("");
+  return `<div class="panel span2"><h2>DATENQUELLEN <span class="dim">Abgleich mit Yahoo</span></h2><div class="body">${st}
+    ${rows ? `<table style="margin-top:6px"><tr><th>Wert</th><th>Yahoo</th><th>Zweite Quelle</th><th>Abw.</th></tr>${rows}</table>` : '<div class="note" style="margin-top:6px">Kein Zahlenabgleich möglich (SEC nur für US-Aktien, Kurs und KGV nur mit Finnhub-Schlüssel).</div>'}
+    <div class="note" style="margin-top:6px">⚠ = Quellen weichen deutlich ab, Zahl mit Vorsicht lesen. News aus allen Quellen fließen in den News-Score.</div></div></div>`;
+}
+
 function datesPanel(d) {
   const D = d.dates || {}, soon = D.days_to_earnings != null && D.days_to_earnings <= 14;
   return `<div class="panel"><h2>DIVIDENDE & TERMINE</h2><div class="body"><table>
