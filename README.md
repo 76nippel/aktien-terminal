@@ -23,6 +23,16 @@ Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ f
 - **Branchenvergleich:** KGV, Forward-KGV, EV/EBITDA und KBV neben allen schon geladenen Aktien aus demselben Sektor. Im Score wird das KGV gegen ein typisches Branchen-KGV bewertet (Richtwerte in `analysis.py`, `SECTOR_PE`), nicht mehr absolut.
 - **Backtest:** Knopf BACKTEST STARTEN rechnet das Signal für die letzten Jahre Tag für Tag nach und zeigt, wie es nach KAUFEN-Signalen weiterging, im Vergleich zu Kaufen & Halten und zum DAX bzw. S&P 500. Einschränkung: Kurs und Quant-Kennzahlen sind ehrlich nachgerechnet, Quartalszahlen und Bewertung zählen mit dem heutigen Stand, weil Yahoo keine alten Bilanzen liefert.
 
+## Quant 3D (Mikrostruktur)
+Oben auf **QUANT 3D** klicken, `F6` drücken oder in der Analyse den Knopf **QUANT 3D**. Zeigt für den eingegebenen Ticker eine drehbare 3D-Landschaft aus 30-Minuten-Balken der letzten ~22 Handelstage:
+
+- **VOLUMEN:** wie viel bei welchem Preis an welchem Tag gehandelt wurde (Volumenprofil über die Zeit). Weiße Linie = VWAP je Tag, orange gestrichelt = POC (meistgehandelter Preis).
+- **ORDER-FLOW:** dieselbe Landschaft als Netto-Kauf- (grün, nach oben) oder Verkaufsdruck (rot, nach unten), geschätzt mit Bulk Volume Classification.
+- **Kennzahlen:** VWAP, POC, Value Area (70 % des Volumens), VPIN, Kyle-Lambda, Amihud-Illiquidität, Roll- und Corwin-Schultz-Spread, Varianz-Quotient, realisierte Volatilität, dazu eine kurze **Lesart** in Worten.
+
+Ziehen mit Maus oder Finger dreht, Mausrad oder zwei Finger zoomen. Enter mit einem neuen Ticker bleibt in der 3D-Ansicht.
+Wichtig: Yahoo liefert kein echtes Orderbuch. Alles ist aus Kurs- und Volumenbalken geschätzt (Rechnung in `microstructure.py`). Das fließt nicht ins KAUFEN-Signal ein.
+
 ## Alarme
 Links unter der Watchlist. Gemeldet wird, wenn eine Aktie neu auf KAUFEN springt (beim Laden der Startseite, einer Aktie oder stündlich im Hintergrund) und wenn das Paper-Trading einen Stop-Loss auslöst (alle 5 Minuten geprüft). Mit AUCH ALS WINDOWS-MELDUNG kommen sie zusätzlich unten rechts am Bildschirm. Funktioniert, solange das Terminal im Browser offen ist.
 

@@ -141,3 +141,23 @@ pg = c.get("/api/paper").get_json()
 assert pg["equity"] == 1000 and "bench" in pg and pg["stats"]["max_dd"] == 0
 assert c.post("/api/paper/reset").get_json()["cash"] == 1000
 print("OK Paper-Trading")
+
+# Quant-Mikrostruktur: 30-Minuten-Balken, 20 Handelstage
+import microstructure as M
+idx = pd.DatetimeIndex([t for d in pd.bdate_range("2026-11-16", periods=20) for t in pd.date_range(d + pd.Timedelta(hours=15.5), periods=13, freq="30min")])
+rng = np.random.default_rng(7)
+cl = 100 * np.exp(np.cumsum(rng.normal(0, 0.003, len(idx))))
+op = np.r_[100, cl[:-1]]
+bars = pd.DataFrame({"Open": op, "High": np.maximum(op, cl) * 1.002, "Low": np.minimum(op, cl) * 0.998, "Close": cl,
+                     "Volume": rng.integers(1e5, 1e6, len(idx))}, index=idx)
+m = M.analyze(bars)
+assert m["intraday"] and len(m["sessions"]) == 20 and len(m["surface"]) == 20 and len(m["surface"][0]) == M.BINS
+assert abs(sum(map(sum, m["surface"])) - bars["Volume"].sum()) < 1e3  # kein Volumen geht verloren
+k = m["metrics"]
+assert k["va_low"] <= k["poc"] <= k["va_high"] and bars["Low"].min() <= k["vwap"] <= bars["High"].max()
+assert -1 <= k["flow_imbalance"] <= 1 and 0 <= k["vpin"] <= 1 and k["cs_spread"] >= 0 and k["realized_vol"] > 0
+assert M.analyze(bars.head(10))["error"]
+appmod.yf.Ticker = lambda s: type("T", (), {"history": lambda self, **kw: bars})()
+r = appmod.app.test_client().get("/api/micro/test")
+assert r.status_code == 200 and r.get_json()["symbol"] == "TEST", r.get_json()
+print("OK Mikrostruktur", {x: round(y, 4) for x, y in k.items() if isinstance(y, float)})

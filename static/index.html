@@ -59,11 +59,12 @@
 <div class="top">
   <span class="home-btn" onclick="home()" title="Zur Startseite (Esc)">CLAUSBURG</span>
   <input id="cmd" placeholder="TICKER EINGEBEN, Z.B. AAPL  SAP.DE  MSFT  →  ENTER = GO" autofocus>
+  <span class="home-btn" onclick="quantView()" title="Quant-Mikrostruktur in 3D (F6)">QUANT 3D</span>
   <span class="home-btn" onclick="paperView()" title="Paper-Trading (F4)">PAPER-TRADING</span>
   <span id="clock"></span>
 </div>
 <div class="keys">
-  <span><b>ENTER</b>Analyse</span><span><b>F2</b>Zur Watchlist</span><span><b>F5</b>Neu laden</span><span><b>ESC</b>Startseite</span><span><b>F4</b>Paper-Trading</span>
+  <span><b>ENTER</b>Analyse</span><span><b>F2</b>Zur Watchlist</span><span><b>F5</b>Neu laden</span><span><b>ESC</b>Startseite</span><span><b>F4</b>Paper-Trading</span><span><b>F6</b>Quant 3D</span>
   <span>Deutsche Aktien: Endung .DE (z.B. SAP.DE, ALV.DE)</span>
 </div>
 <div class="wrap">
@@ -184,6 +185,7 @@ function render(d) {
       <div class="amber" style="font-size:16px">${d.name || d.symbol}</div>
       <span class="big">${fmt(d.price, "num")}</span> <span class="dim">${d.currency || ""}</span>
       <span class="${chg >= 0 ? "up" : "down"}" style="font-size:16px"> ${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</span>
+      <button class="btn" style="float:right" onclick="quantView('${esc(d.symbol)}')">QUANT 3D (F6)</button>
       <div class="dim" style="margin-top:4px">MKT CAP ${big(d.market_cap)} &nbsp; 52W ${fmt(d.low52,"num")} – ${fmt(d.high52,"num")}</div>
     </div></div>
     <div class="panel"><h2>SIGNAL</h2><div class="signal">
@@ -407,11 +409,171 @@ function renderWL() {
   }).join("") || '<span class="dim">Leer. Aktie laden, dann F2.</span>';
 }
 
-$("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { load(e.target.value); e.target.select(); } });
+// Quant-Mikrostruktur: 3D-Volumenprofil (Tag × Preis × Volumen), drehbar mit Maus/Finger, Mausrad zoomt
+const Q3_INFO = {
+  vwap: ["VWAP", "Volumengewichteter Durchschnittskurs des Zeitraums. Kurs darüber = Käufer im Vorteil."],
+  poc: ["POC", "Point of Control: Preis mit dem meisten Handel. Wirkt oft wie ein Magnet."],
+  va: ["VALUE AREA", "Preisbereich, in dem 70 % des Volumens gehandelt wurden (fairer Bereich)."],
+  flow_imbalance: ["ORDER-FLOW", "Netto-Kaufdruck nach Bulk Volume Classification, −100 % bis +100 %."],
+  vpin: ["VPIN (LETZTER TAG)", "Anteil einseitigen Handels. Hoch (über 60 %) = informierte Händler aktiv, Kurssprünge wahrscheinlicher."],
+  kyle_lambda: ["KYLE LAMBDA", "Kursbewegung in % je 1 Mio. Stück Netto-Kauf. Hoch = dünner Markt, Orders bewegen den Kurs stark."],
+  amihud: ["AMIHUD ILLIQ.", "|Rendite| je Milliarde Umsatz. Höher = illiquider."],
+  roll_spread: ["ROLL-SPREAD", "Geschätzte Geld-Brief-Spanne aus der Kursumkehr zwischen Balken (Roll 1984)."],
+  cs_spread: ["CORWIN-SCHULTZ", "Geschätzte Geld-Brief-Spanne aus Hoch/Tief zweier Balken (2012)."],
+  variance_ratio: ["VARIANZ-QUOTIENT", "Lo/MacKinlay, 4 Balken: über 1 = Trend setzt sich fort, unter 1 = Kurs kehrt zum Mittel zurück."],
+  realized_vol: ["REALISIERTE VOL.", "Schwankung aus den Intraday-Renditen, aufs Jahr hochgerechnet."],
+};
+let q3 = null;
+async function quantView(sym) {
+  sym = String(sym || current?.symbol || $("#cmd").value || "").trim().toUpperCase();
+  if (!sym) { current = { quant: true }; setRedraw(() => {}); $("#out").innerHTML = '<div id="msg">Erst oben einen Ticker eingeben, dann F6 oder QUANT 3D.</div>'; return; }
+  const run = current = { quant: true, symbol: sym };
+  setRedraw(() => {});
+  $("#out").innerHTML = `<div id="msg">LADE MIKROSTRUKTUR ${esc(sym)} …</div>`;
+  let d;
+  try { d = await (await fetch("/api/micro/" + encodeURIComponent(sym))).json(); } catch (e) { d = { error: e.message }; }
+  if (current !== run) return;
+  if (d.error) { $("#out").innerHTML = `<div id="msg" class="down">${esc(d.error)}</div>`; return; }
+  const m = d.metrics, p = v => v == null ? na : v.toFixed(2), pc = (v, n = 2) => v == null ? na : (v * 100).toFixed(n) + "%";
+  const row = (k, val) => `<tr title="${esc(Q3_INFO[k][1])}"><td>${Q3_INFO[k][0]}</td><td>${val}</td></tr>`;
+  const sig = (v, a, b) => v == null ? "" : v > a ? "up" : v < b ? "down" : "amber";
+  const read = [
+    d.last > m.vwap ? ['up', "Kurs über VWAP: Käufer haben im Schnitt die Oberhand."] : ['down', "Kurs unter VWAP: Verkäufer haben im Schnitt die Oberhand."],
+    d.last > m.va_high ? ['up', "Kurs über der Value Area: Ausbruch, neuer Preisbereich wird gesucht."]
+      : d.last < m.va_low ? ['down', "Kurs unter der Value Area: Abgabedruck, Preis fällt aus dem fairen Bereich."]
+      : ['amber', "Kurs in der Value Area: Markt sieht den Preis als fair an."],
+    m.flow_imbalance > 0.05 ? ['up', "Order-Flow zeigt Netto-Kaufdruck."] : m.flow_imbalance < -0.05 ? ['down', "Order-Flow zeigt Netto-Verkaufsdruck."] : ['dim', "Order-Flow ausgeglichen."],
+    m.vpin > 0.6 ? ['down', "VPIN hoch: viel einseitiger Handel, Vorsicht vor Sprüngen."] : ['dim', "VPIN normal: kein auffällig einseitiger Handel."],
+    m.variance_ratio == null ? null : m.variance_ratio > 1.1 ? ['blue', "Varianz-Quotient über 1: Bewegungen setzen sich eher fort (Momentum)."]
+      : m.variance_ratio < 0.9 ? ['blue', "Varianz-Quotient unter 1: Kurs kehrt eher zum Mittel zurück."] : ['dim', "Varianz-Quotient nahe 1: Kurs läuft zufällig."],
+  ].filter(Boolean).map(([c, t]) => `<div class="${c}" style="padding:2px 0">› ${t}</div>`).join("");
+  $("#out").innerHTML = `<div class="main">
+    <div class="panel span3"><h2>${esc(sym)} · MIKROSTRUKTUR 3D <span>
+      <button class="btn" id="q3-vol" onclick="q3.mode='surface';q3btn()">VOLUMEN</button><button class="btn" id="q3-flow" onclick="q3.mode='flow';q3btn()">ORDER-FLOW</button><button class="btn" onclick="q3.auto=!q3.auto">DREHEN</button><button class="btn" onclick="load('${esc(sym)}')">ANALYSE</button></span></h2>
+      <div class="body"><canvas id="q3" style="height:520px;cursor:grab;touch-action:none"></canvas>
+      <div class="note">${d.intraday ? "30-Minuten-Balken der letzten " + d.sessions.length + " Handelstage" : "Tageskurse, gruppiert nach Woche (keine Intraday-Daten)"}. Achsen: Zeit → Preis → Volumen.
+      Ziehen dreht, Mausrad oder zwei Finger zoomen. Weiße Linie = VWAP je Tag, orange gestrichelt = POC.</div></div></div>
+    <div class="panel"><h2>KENNZAHLEN <span class="dim">${m.bars} Balken</span></h2><div class="body"><table>
+      <tr><td>LETZTER KURS</td><td class="amber">${p(d.last)}</td></tr>
+      ${row("vwap", p(m.vwap))}${row("poc", p(m.poc))}${row("va", p(m.va_low) + " – " + p(m.va_high))}
+      ${row("flow_imbalance", `<span class="${sig(m.flow_imbalance, 0.05, -0.05)}">${pc(m.flow_imbalance, 1)}</span>`)}
+      ${row("vpin", `<span class="${m.vpin > 0.6 ? "down" : ""}">${pc(m.vpin, 1)}</span>`)}
+      ${row("kyle_lambda", m.kyle_lambda == null ? na : m.kyle_lambda.toFixed(3) + "%")}
+      ${row("amihud", m.amihud.toFixed(4))}${row("roll_spread", pc(m.roll_spread, 3))}${row("cs_spread", pc(m.cs_spread, 3))}
+      ${row("variance_ratio", p(m.variance_ratio))}${row("realized_vol", pc(m.realized_vol, 1))}
+      </table><div class="note" style="margin-top:4px">Maus über eine Zeile zeigt die Erklärung.</div>
+      <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px"><div class="amber">LESART</div>${read}</div></div></div>
+    <div class="panel span2"><h2>VPIN JE TAG <span class="dim">in %, hoch = einseitiger Handel</span></h2><div class="body"><canvas id="q-vpin"></canvas></div></div>
+    <div class="panel span2"><h2>VWAP JE TAG</h2><div class="body"><canvas id="q-vwap"></canvas></div></div>
+    <div class="panel span4"><div class="body note">Yahoo liefert kein echtes Orderbuch (Level 2). Volumen-Landschaft, Order-Flow und Spreads sind wissenschaftliche Schätzer aus Kurs- und Volumenbalken, keine echten Orders. Keine Anlageberatung.</div></div>
+  </div>`;
+  const days = d.sessions.map(s => s.slice(5));
+  setRedraw(() => {
+    drawLines("q-vpin", days, [{ v: d.vpin.map(x => x * 100), col: "#c050ff", name: "VPIN" }]);
+    drawLines("q-vwap", days, [{ v: d.session_vwap, col: "#ffa028", name: "VWAP" }]);
+  });
+  q3 = { d, mode: "surface", yaw: -0.7, pitch: 0.55, zoom: 1, auto: true };
+  q3btn(); q3events($("#q3")); q3loop(q3);
+}
+function q3btn() { $("#q3-vol").style.background = q3.mode === "surface" ? "#3a2808" : ""; $("#q3-flow").style.background = q3.mode === "flow" ? "#3a2808" : ""; }
+function q3events(c) {
+  const pts = new Map(); let pinch = 0;
+  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); q3.auto = false; });
+  c.addEventListener("pointerup", e => { pts.delete(e.pointerId); pinch = 0; });
+  c.addEventListener("pointercancel", e => { pts.delete(e.pointerId); pinch = 0; });
+  c.addEventListener("pointermove", e => {
+    const old = pts.get(e.pointerId); if (!old) return;
+    pts.set(e.pointerId, [e.clientX, e.clientY]);
+    if (pts.size === 2) {  // zwei Finger: zoomen
+      const [a, b] = [...pts.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
+      if (pinch) q3.zoom = Math.min(3, Math.max(0.5, q3.zoom * dist / pinch));
+      pinch = dist; return;
+    }
+    q3.yaw += (e.clientX - old[0]) * 0.008;
+    q3.pitch = Math.min(1.45, Math.max(0.05, q3.pitch + (e.clientY - old[1]) * 0.006));
+  });
+  c.addEventListener("wheel", e => { e.preventDefault(); q3.zoom = Math.min(3, Math.max(0.5, q3.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
+}
+function q3loop(st) {
+  const c = $("#q3");
+  if (!c || !current?.quant || q3 !== st) return;  // Ansicht verlassen oder neu geladen: diese Animation endet
+  if (st.auto) st.yaw += 0.003;
+  draw3D(c, st);
+  requestAnimationFrame(() => q3loop(st));
+}
+const VOLCOL = [[0, [8, 20, 40]], [0.15, [15, 70, 130]], [0.35, [30, 150, 200]], [0.55, [61, 220, 132]], [0.78, [255, 160, 40]], [1, [255, 245, 210]]];
+function ramp(t) {
+  for (let i = 1; i < VOLCOL.length; i++) if (t <= VOLCOL[i][0]) {
+    const [a, ca] = VOLCOL[i - 1], [b, cb] = VOLCOL[i], f = (t - a) / (b - a);
+    return ca.map((x, k) => x + (cb[k] - x) * f);
+  }
+  return VOLCOL[VOLCOL.length - 1][1];
+}
+function draw3D(c, st) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+  const d = st.d, Z = d[st.mode], nx = Z.length, ny = Z[0].length, flow = st.mode === "flow";
+  const zmax = Math.max(1, ...Z.flat().map(Math.abs)), H = 0.9;
+  const P0 = d.prices[0], P1 = d.prices[ny - 1];
+  const X = i => nx === 1 ? 0 : -1 + 2 * i / (nx - 1), Y = j => -1 + 2 * j / (ny - 1), Yp = p => -1 + 2 * (p - P0) / (P1 - P0);
+  const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
+  const S = Math.min(w, h) * 0.36 * st.zoom;
+  const proj = (x, y, z) => {
+    const xr = x * cy - y * sy, yr = x * sy + y * cy;
+    const depth = yr * cp - z * sp, up = yr * sp + z * cp, f = 4 / (4 + depth);
+    return [w / 2 + xr * S * f, h * 0.55 - up * S * f, depth];
+  };
+  const zv = (i, j) => Z[i][j] / zmax * H;
+  // Boden-Raster
+  g.strokeStyle = "#1d1d1d"; g.lineWidth = 1;
+  for (let k = 0; k <= 10; k++) {
+    const t = -1 + k / 5; let a = proj(t, -1, 0), b = proj(t, 1, 0);
+    g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    a = proj(-1, t, 0); b = proj(1, t, 0); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+  }
+  // Flächen von hinten nach vorne malen, mit einfacher Licht-Schattierung
+  const L = [-0.4, -0.5, 0.77], quads = [];
+  for (let i = 0; i < nx - 1; i++) for (let j = 0; j < ny - 1; j++) {
+    const v = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]].map(([a, b]) => [X(a), Y(b), zv(a, b)]);
+    const pr = v.map(q => proj(...q));
+    const ux = v[1][0] - v[0][0], uz = v[1][2] - v[0][2], vy = v[3][1] - v[0][1], vz = v[3][2] - v[0][2];
+    const n = [-uz * vy, -ux * vz, ux * vy], nl = Math.hypot(...n) || 1;
+    const shade = 0.55 + 0.45 * Math.max(0, (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / nl);
+    const zm = (v[0][2] + v[1][2] + v[2][2] + v[3][2]) / 4 / H;
+    const base = flow ? (zm >= 0 ? [61, 220, 132] : [255, 77, 77]).map(x => 18 + (x - 18) * Math.min(1, Math.abs(zm) * 1.6)) : ramp(Math.min(1, Math.sqrt(Math.max(0, zm))));
+    quads.push([pr, pr.reduce((s, q) => s + q[2], 0) / 4, base.map(x => Math.round(x * shade))]);
+  }
+  quads.sort((a, b) => b[1] - a[1]);
+  g.lineWidth = 0.5; g.strokeStyle = "rgba(0,0,0,0.45)";
+  for (const [pr, , col] of quads) {
+    g.fillStyle = `rgb(${col})`; g.beginPath(); g.moveTo(pr[0][0], pr[0][1]);
+    for (let k = 1; k < 4; k++) g.lineTo(pr[k][0], pr[k][1]);
+    g.closePath(); g.fill(); g.stroke();
+  }
+  // POC-Linie am Boden und VWAP-Pfad über der Fläche
+  const poc = Yp(d.metrics.poc); let a = proj(-1, poc, 0), b = proj(1, poc, 0);
+  g.setLineDash([6, 4]); g.strokeStyle = "#ffa028"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath();
+  d.session_vwap.forEach((p, i) => {
+    const j = Math.max(0, Math.min(ny - 1, Math.round((p - P0) / (P1 - P0) * (ny - 1))));
+    const q = proj(X(i), Yp(p), Math.max(0, zv(i, j)) + 0.03); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]);
+  }); g.stroke();
+  // Achsen-Beschriftung
+  g.font = "10px monospace"; g.fillStyle = "#8a8a8a";
+  for (let k = 0; k <= 4; k++) { const j = Math.round(k * (ny - 1) / 4), q = proj(-1.08, Y(j), 0); g.fillText(d.prices[j].toFixed(2), q[0] - 30, q[1]); }
+  [0, Math.floor(nx / 2), nx - 1].forEach(i => { const q = proj(X(i), -1.12, 0); g.fillText(d.sessions[i].slice(5), q[0] - 14, q[1] + 10); });
+  g.fillStyle = "#ffa028"; g.font = "11px monospace";
+  g.fillText(flow ? "ORDER-FLOW: grün = Kaufdruck, rot = Verkaufsdruck" : "VOLUMEN JE PREISSTUFE UND TAG", 8, 14);
+}
+
+$("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { current?.quant ? quantView(e.target.value) : load(e.target.value); e.target.select(); } });
 document.addEventListener("keydown", e => {
   if (e.key === "F2") { e.preventDefault(); addWL(); }
   if (e.key === "F4") { e.preventDefault(); paperView(); }
-  if (e.key === "F5") { e.preventDefault(); current?.paper ? paperView() : current?.symbol ? load(current.symbol, true) : home(true); }
+  if (e.key === "F6") { e.preventDefault(); quantView(); }
+  if (e.key === "F5") { e.preventDefault(); current?.paper ? paperView() : current?.quant ? quantView(current.symbol) : current?.symbol ? load(current.symbol, true) : home(true); }
   if (e.key === "Escape") home();
 });
 setInterval(() => $("#clock").textContent = new Date().toLocaleString("de-DE"), 1000);

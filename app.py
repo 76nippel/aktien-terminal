@@ -16,6 +16,7 @@ from flask import Flask, Response, jsonify, request, send_from_directory
 
 import analysis as A
 import backtest
+import microstructure
 import paper
 
 app = Flask(__name__, static_folder="static")
@@ -189,6 +190,32 @@ def backtest_route(symbol):
 PAPER_FILE = Path(__file__).with_name("paper_konto.json")
 _paper_lock = Lock()
 _fx = {}
+
+
+_micro = {}
+
+
+@app.get("/api/micro/<symbol>")
+def micro_route(symbol):
+    """Mikrostruktur: 30-Minuten-Balken des letzten Monats, sonst Tageskurse eines Jahres."""
+    symbol = symbol.upper()
+    hit = _micro.get(symbol)
+    if hit and time.time() - hit[0] < 15 * 60:
+        return jsonify(hit[1])
+    try:
+        t = yf.Ticker(symbol)
+        df = t.history(period="1mo", interval="30m")
+        if df is None or len(df) < 30:
+            df = t.history(period="1y")
+        d = microstructure.analyze(df)
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"{symbol}: {e}"}), 500
+    if "error" in d:
+        return jsonify({"error": f"{symbol}: {d['error']}"}), 404
+    d = clean({**d, "symbol": symbol})
+    _micro[symbol] = (time.time(), d)
+    return jsonify(d)
 
 
 def fx_usd(cur):
