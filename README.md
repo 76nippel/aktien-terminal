@@ -110,7 +110,7 @@ Einmalig einrichten (geht auch am iPad):
 
 Gut zu wissen:
 - Kostenlos heißt eigentlich: nach 15 Minuten ohne Aufruf schläft der Server ein. Damit das nicht passiert, ruft GitHub ihn alle 10 Minuten unter `/ping` auf (`.github/workflows/wachhalten.yml`, kostenlos, weil das Repo öffentlich ist). Andere Adresse bei Render? Dann die Adresse in dieser Datei ändern.
-- Der Server lädt alle Aktien, Devisen, Krypto und Rohstoffe im Hintergrund vor und erneuert sie alle 40 Minuten. Nach einem Neustart dauert das erste Vorladen ein paar Minuten.
+- Yahoo sperrt die Server von Render. Deshalb holt GitHub alle 30 Minuten die Daten für alle Listen (`.github/workflows/daten.yml` mit `vorladen.py`) und legt sie im Zweig `daten` ab. Render liest sie von dort, dadurch sind die Listen sofort da. Eine Aktie, die in keiner Liste steht, fragt Render selbst bei Yahoo an, und das kann online scheitern: dann auf die Watchlist am PC setzen oder in `startseite.txt` eintragen.
 - Jede Änderung, die auf GitHub in `main` landet, geht automatisch online.
 - Yahoo bremst manchmal Anfragen von Cloud-Servern. Kommen online Fehler wie „Too Many Requests“, später nochmal probieren; am PC geht es weiter wie bisher.
 - Die Watchlist wird pro Gerät im Browser gespeichert.

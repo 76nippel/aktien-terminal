@@ -534,6 +534,8 @@ def fx_usd(cur):
     """1 Einheit Währung = x USD, 1h gemerkt. GBp/ILA (Pence/Agorot) sind 1/100."""
     if not cur or cur == "USD":
         return 1.0
+    if cur == "USX":  # US-Cent (z. B. Zucker, Kaffee)
+        return 0.01
     base, div = (cur.upper(), 100) if cur in ("GBp", "ILA", "ZAc") else (cur, 1)
     hit = _fx.get(base)
     if not hit or time.time() - hit[0] > CACHE_SEC:
