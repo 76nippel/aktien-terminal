@@ -3,6 +3,7 @@ import csv
 import datetime as dt
 import io
 
+import numpy as np
 import pandas as pd
 
 # Börsen auf dem Globus: Index, Name, Stadt, Breite, Länge
@@ -112,4 +113,59 @@ def holder_rows(sym, df):
                     "pct_change": float(ch), "pct_held": None if pd.isna(r.get("pctHeld")) else float(r.get("pctHeld")),
                     "shares": shares, "value": float(r.get("Value") or 0),
                     "added": shares - shares / (1 + float(ch))})  # neu gekaufte Stück
+    return out
+
+
+# ---------- Marktlage: wie volatil ist der Markt, und wo steht er im Marktzyklus? ----------
+VOL_SYMS = {"vix": "^VIX", "vix3m": "^VIX3M", "spx": "^GSPC", "dax": "^GDAXI"}
+VIX_LEVELS = [(15, "RUHIG", "Wenig Angst, Kurse schwanken kaum."), (20, "NORMAL", "Übliche Schwankung."),
+              (30, "VOLATIL", "Erhöhte Nervosität, größere Tagesausschläge."), (1e9, "PANIK", "Starke Angst, sehr große Ausschläge.")]
+
+
+def realized_vol(close, n=20):
+    r = np.diff(np.log(np.asarray(close, float)))
+    return float(r[-n:].std() * np.sqrt(252)) if len(r) >= n else None
+
+
+def regime_path(close, n=20):
+    """Zustandsraum je Woche: 20-Tage-Rendite, 20-Tage-Schwankung (p.a.), Abstand zum Hoch -> 3D-Bahn + Phase."""
+    c = pd.Series(np.asarray(close, float))
+    r = np.log(c).diff()
+    mom, vol, dd = c.pct_change(n), r.rolling(n).std() * np.sqrt(252), c / c.cummax() - 1
+    df = pd.DataFrame({"mom": mom, "vol": vol, "dd": dd}).dropna().iloc[::-1].iloc[::5].iloc[::-1]  # wöchentlich, heute drin
+    pts = df.round(4).values.tolist()
+    m, v, d = pts[-1] if pts else (None, None, None)
+    if not pts:
+        phase = None
+    elif d < -0.2:
+        phase = ("BÄRENMARKT", "Mehr als 20 % unter dem Hoch.")
+    elif d < -0.1 and v > 0.25:
+        phase = ("KORREKTUR / STRESS", "Deutlich unter dem Hoch bei hoher Schwankung.")
+    elif m > 0 and v < 0.18:
+        phase = ("RUHIGER AUFSCHWUNG", "Kurse steigen bei niedriger Schwankung, typisch für Bullenmärkte.")
+    elif m > 0:
+        phase = ("NERVÖSER AUFSCHWUNG", "Kurse steigen, aber mit kräftigen Schwankungen.")
+    elif v < 0.18:
+        phase = ("SEITWÄRTS / SCHWÄCHE", "Leichte Verluste bei ruhigem Markt.")
+    else:
+        phase = ("ABSCHWUNG", "Fallende Kurse mit hoher Schwankung.")
+    return {"pts": pts, "phase": phase}
+
+
+def market_state(closes):
+    """closes: {key: Close-Array} aus VOL_SYMS -> Volatilitäts-Urteil + Marktzyklus-Bahnen für S&P 500 und DAX."""
+    vix = closes.get("vix")
+    if vix is None or len(vix) < 30:
+        return {"error": "Keine VIX-Daten erreichbar."}
+    v = float(vix[-1])
+    level = next((name, txt) for lim, name, txt in VIX_LEVELS if v < lim)
+    v3 = closes.get("vix3m")
+    out = {"vix": v, "vix_pct": float((np.asarray(vix) < v).mean()), "vix_hist": [float(x) for x in vix[-252:]],
+           "level": level[0], "level_text": level[1], "term": float(v3[-1] / v) if v3 is not None and len(v3) else None}
+    for k, name in (("spx", "S&P 500"), ("dax", "DAX")):
+        c = closes.get(k)
+        if c is None or len(c) < 60:
+            continue
+        rv = [realized_vol(c[:i]) for i in range(len(c) - 251, len(c) + 1) if i > 21]
+        out[k] = {"name": name, "rv": rv[-1], "rv_pct": float((np.array(rv) < rv[-1]).mean()), **regime_path(c)}
     return out

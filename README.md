@@ -17,6 +17,8 @@ Oben unter dem Eingabefeld ist eine Reiter-Leiste: STARTSEITE, AKTIEN, ANALYSE, 
 - **Weltbörsen 3D:** drehbarer Globus, 18 Börsen leuchten grün oder rot je nach Tagesänderung. Die Bögen zeigen symbolisch den Kapitalfluss von den drei schwächsten zu den drei stärksten Börsen des Tages.
 - **Markt-Heatmap:** alle Aktien aus `startseite.txt` und der Watchlist als Kacheln, Größe = Börsenwert, Farbe = heutige Änderung. Klick öffnet die Analyse.
 - **US-Zinskurve 3D:** Renditen der US-Staatsanleihen je Laufzeit über 2 Jahre als Gebirge (Daten vom US-Finanzministerium, sonst Yahoo), mit Hinweis, ob die Kurve invertiert ist.
+- **Markt-Volatilität:** Urteil RUHIG / NORMAL / VOLATIL / PANIK aus dem VIX, dazu Schwankung von S&P 500 und DAX im Jahresvergleich und die VIX-Laufzeitstruktur.
+- **Marktentwicklung 3D:** Quant-Modell des Marktzyklus: jede Woche der letzten 2 Jahre als Punkt aus Rendite, Schwankung und Abstand zum Hoch, mit Einordnung der aktuellen Phase (z. B. ruhiger Aufschwung, Korrektur, Bärenmarkt).
 - **Insider & Großinvestoren:** die neuesten Insider-Käufe und Fonds, die aufgestockt haben.
 
 ## Reiter AKTIEN (F3)

@@ -287,3 +287,17 @@ j = c.get("/api/insiders?extra=AAPL").get_json()
 assert j["symbols"] == 30 and {x["type"] for x in j["insiders"]} <= {"KAUF", "VERKAUF"} and j["holders"][0]["holder"] == "Vanguard", {k: (v if k == "symbols" else v[:2]) for k, v in j.items()}
 assert c.get("/api/fourier/test").get_json()["cycles"]
 print("OK Startseite neu: Globus", len(MK.GLOBE), "Börsen, Zinskurve, Insider", len(j["insiders"]), "Fourier", round(ff["cycles"][0]["days"], 1), "Tage")
+
+# Marktlage: VIX-Urteil, Schwankung, Marktzyklus
+rng = np.random.default_rng(5)
+calm = 100 * np.exp(np.cumsum(rng.normal(0.0006, 0.006, 500)))
+ms = MK.market_state({"vix": np.r_[np.full(400, 20.0), np.full(100, 13.0)], "vix3m": np.full(500, 15.0), "spx": calm, "dax": calm})
+assert ms["level"] == "RUHIG" and ms["vix_pct"] == 0 and abs(ms["term"] - 15 / 13) < 1e-9, ms["level"]
+assert 0.05 < ms["spx"]["rv"] < 0.15 and ms["spx"]["phase"][0] in ("RUHIGER AUFSCHWUNG", "SEITWÄRTS / SCHWÄCHE") and len(ms["spx"]["pts"][0]) == 3
+crash = np.r_[calm, calm[-1] * np.exp(np.cumsum(rng.normal(-0.01, 0.03, 60)))]
+assert MK.regime_path(crash)["phase"][0] in ("BÄRENMARKT", "KORREKTUR / STRESS", "ABSCHWUNG")
+assert MK.market_state({"vix": np.full(500, 35.0)})["level"] == "PANIK" and MK.market_state({})["error"]
+appmod.yf.Ticker = FakeTicker  # 500 Tageskurse für VIX, S&P und DAX
+j = appmod.app.test_client().get("/api/marketstate").get_json()
+assert j["level"] and j["spx"]["pts"], j.keys()
+print("OK Marktlage", ms["level"], ms["spx"]["phase"][0], "| Crash:", MK.regime_path(crash)["phase"][0])
