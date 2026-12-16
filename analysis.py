@@ -272,6 +272,51 @@ def quant(info, hist, inc, bal, cf):
     return m
 
 
+def entry_timing(hist, signal, days_to_earnings=None):
+    """Wann einsteigen? Regelbasierte Schätzung aus Tageskursen: Kaufzone am 20-Tage-Schnitt, Stop 2 ATR, Ziel 2:1.
+    Keine Prognose, nur Swing-Trading-Faustregeln (Trend, Rücksetzer, RSI, Termine)."""
+    if hist is None or hist.empty or len(hist) < 60:
+        return None
+    h = hist.dropna(subset=["High", "Low", "Close"])
+    c, hi, lo = h["Close"], h["High"], h["Low"]
+    last = float(c.iloc[-1])
+    tr = pd.concat([hi - lo, (hi - c.shift()).abs(), (lo - c.shift()).abs()], axis=1).max(axis=1)
+    atr = float(tr.rolling(14).mean().iloc[-1])
+    sma20, sma50 = float(c.rolling(20).mean().iloc[-1]), float(c.rolling(50).mean().iloc[-1])
+    sma200 = float(c.rolling(200).mean().iloc[-1]) if len(c) >= 200 else None
+    r = rsi(c)
+    r = 100.0 if math.isnan(r) else r  # nie ein Minustag -> RSI 100
+    breakout = float(hi.iloc[-21:-1].max())  # 20-Tage-Hoch ohne heute
+    zone_lo, zone_hi = max(sma50, sma20 - atr), sma20 + 0.5 * atr
+    trend = last > sma50 and (sma200 is None or sma50 > sma200)
+    checks = [
+        ("Gesamtsignal KAUFEN", signal == "KAUFEN"),
+        ("Aufwärtstrend (Kurs > SMA50 > SMA200)", trend),
+        ("Kurs in der Kaufzone (nahe SMA20)", zone_lo <= last <= zone_hi),
+        ("RSI nicht überkauft (< 70)", r < 70),
+        ("Keine Quartalszahlen in den nächsten 7 Tagen", days_to_earnings is None or days_to_earnings > 7),
+    ]
+    if signal == "NICHT KAUFEN" or not trend:
+        status, text, entry = "NICHT EINSTEIGEN", "Kein Aufwärtstrend oder zu viele Warnsignale: erst wenn der Kurs wieder über SMA50 steigt und das Signal besser wird.", None
+    elif days_to_earnings is not None and days_to_earnings <= 7:
+        status, text, entry = "WARTEN", f"Quartalszahlen in {days_to_earnings} Tagen: erst die Kursreaktion danach abwarten.", zone_hi
+    elif r >= 70 or last > zone_hi + atr:
+        status, text, entry = "AUF RÜCKSETZER WARTEN", "Kurs ist heiß gelaufen: Kauf-Limit in der Kaufzone setzen statt hinterherzukaufen.", zone_hi
+    elif last > zone_hi:
+        status, text, entry = "LIMIT SETZEN", "Kurs knapp über der Kaufzone: Limit-Order am oberen Rand der Zone.", zone_hi
+    elif signal == "KAUFEN":
+        status, text, entry = "JETZT EINSTEIGEN", "Aufwärtstrend und Kurs in der Kaufzone: guter Einstieg laut Regeln.", last
+    else:
+        status, text, entry = "BEREIT", "Chart passt, aber Gesamtsignal nur BEOBACHTEN: Einstieg, sobald es auf KAUFEN springt.", last
+    stop = target = None
+    if entry:
+        stop = max(entry - 2 * atr, 0.0)
+        target = entry + 2 * (entry - stop)
+    return {"status": status, "text": text, "entry": entry, "zone_lo": zone_lo, "zone_hi": zone_hi, "stop": stop,
+            "target": target, "breakout": breakout, "atr": atr, "rsi": r, "price": last,
+            "checks": [{"name": n, "ok": bool(ok)} for n, ok in checks]}
+
+
 # ---------- 4) News ----------
 
 POS = {"beat", "beats", "surge", "surges", "soar", "soars", "record", "upgrade", "upgraded", "outperform",

@@ -257,6 +257,7 @@ function render(d) {
         <div class="panel tile"><h2>SIGNAL</h2><div class="signal" style="padding:6px">
           <div class="word ${cls}">${d.signal}</div><div>SCORE <span class="amber big">${d.total ?? "n/a"}</span><span class="dim">/100</span></div>
           <div class="note" style="margin-top:4px">${d.reason}</div></div></div>
+        ${entryTile(d)}
         ${tile("KURSZIELE ANALYSTEN", "#c050ff", [["Hoch", v2(f.target_high), "up"], ["Mittel", v2(f.target_mean), ud(f.target_mean, d.price)], ["Tief", v2(f.target_low), "down"], ["Analysten", f.analysts ?? na, "blue"], ["Empfehlung", esc((f.rec || "n/a").toUpperCase()), "amber"]])}
         ${tile("52 WOCHEN", "var(--amber)", [["Hoch", v2(d.high52), "up"], ["Tief", v2(d.low52), "down"], ["Ø Volumen", nb(f.avg_volume), "blue"]])}
         ${tile("PROFITABILITÄT", "var(--up)", [["Bruttomarge", pp(f.gross_margin), pos(f.gross_margin)], ["Op. Marge", pp(f.op_margin), pos(f.op_margin)], ["Nettomarge", pp(f.profit_margin), pos(f.profit_margin)], ["ROA", pp(f.roa), pos(f.roa)], ["ROE", pp(f.roe), pos(f.roe)]])}
@@ -295,9 +296,10 @@ function render(d) {
 const RANGES = [["live", "LIVE"], ["1d", "1T"], ["5d", "5T"], ["1mo", "1M"], ["6mo", "6M"], ["1y", "1J"], ["2y", "2J"], ["5y", "5J"], ["max", "MAX"]];
 let chartR = "2y", ticks = [], liveN = 0, chartType = localStorage.getItem("ctype") || "candle";
 const sma = (ys, n) => ys.map((_, i) => i < n - 1 ? null : ys.slice(i - n + 1, i + 1).reduce((a, b) => a + b) / n);
-function drawPrice(labels, pts, extra = []) {  // pts: {o,h,l,c}; als Kerzen oder Linie, je nach Umschalter
+function drawPrice(labels, pts, extra = [], lvl = []) {  // pts: {o,h,l,c}; als Kerzen oder Linie, je nach Umschalter; lvl: waagrechte Linien
   const c = pts.map(p => p.c), main = chartType === "candle" ? [] : [{ v: c, col: "#ffa028", name: "KURS" }];
-  drawLines("chart", labels, main.concat(extra.map(([n, col]) => ({ v: sma(c, n), col, name: "SMA" + n }))), chartType === "candle" ? pts : null);
+  drawLines("chart", labels, main.concat(extra.map(([n, col]) => ({ v: sma(c, n), col, name: "SMA" + n })),
+    lvl.filter(([v]) => v != null).map(([v, col, name]) => ({ v: c.map(() => v), col, name }))), chartType === "candle" ? pts : null);
 }
 const hms = t => new Date(t * 1000).toLocaleTimeString("de-DE");
 async function setRange(r) {
@@ -314,7 +316,23 @@ async function setRange(r) {
   const opt = j.intraday ? { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" } : { dateStyle: "short" };
   const bar = { "1d": "1-Minuten", "5d": "5-Minuten", "1mo": "30-Minuten", "6mo": "Tages", "1y": "Tages", "2y": "Tages", "5y": "Wochen", max: "Monats" }[r];
   info(`${bar}-${chartType === "candle" ? "Kerzen" : "Kurse"}` + (r === "1d" ? ", aktualisiert alle 30 s" : r === "2y" ? " mit 50- und 200-Tage-Linie" : ""));
-  setRedraw(() => drawPrice(j.pts.map(p => new Date(p.t * 1000).toLocaleString("de-DE", opt)), j.pts, r === "2y" ? [[50, "#4fa3ff"], [200, "#c050ff"]] : []));
+  setRedraw(() => drawPrice(j.pts.map(p => new Date(p.t * 1000).toLocaleString("de-DE", opt)), j.pts, r === "2y" ? [[50, "#4fa3ff"], [200, "#c050ff"]] : [], j.intraday ? [] : entryLines(d.entry)));
+}
+const entryLines = E => E ? [[E.target, "#3ddc84", "ZIEL"], [E.zone_hi, "#ffd04d", "ZONE"], [E.zone_lo, "#ffd04d", ""], [E.stop, "#ff4d4d", "STOP"]] : [];
+function entryTile(d) {  // Wann einsteigen? Kaufzone, Stop und Ziel kommen aus analysis.entry_timing
+  const E = d.entry, p = v => fmt(v, "num");
+  if (!E) return `<div class="panel tile"><h2>EINSTIEG</h2><div class="body dim">Zu wenig Kursdaten.</div></div>`;
+  const col = { "JETZT EINSTEIGEN": "up", "NICHT EINSTEIGEN": "down", BEREIT: "blue" }[E.status] || "amber";
+  const dist = E.entry ? E.entry / E.price - 1 : null;
+  return `<div class="panel tile"><h2 style="color:var(--amber)">EINSTIEG <span class="dim">wann kaufen?</span></h2><div class="body">
+    <div class="${col}" style="font-size:15px;font-weight:bold">${E.status}</div><div class="note" style="margin:3px 0 5px">${E.text}</div><table>
+    ${E.entry ? `<tr><td>Kauf-Limit</td><td class="amber">${p(E.entry)}${dist ? ` <span class="dim">(${dist >= 0 ? "+" : ""}${(dist * 100).toFixed(1)}%)</span>` : ""}</td></tr>` : ""}
+    <tr><td>Kaufzone</td><td>${p(E.zone_lo)} – ${p(E.zone_hi)}</td></tr>
+    ${E.stop ? `<tr><td>Stop-Loss</td><td class="down">${p(E.stop)}</td></tr><tr><td>Kursziel (2:1)</td><td class="up">${p(E.target)}</td></tr>` : ""}
+    <tr><td>Ausbruch über</td><td class="blue">${p(E.breakout)}</td></tr>
+    <tr><td>RSI · ATR</td><td>${p(E.rsi)} · ${p(E.atr)}</td></tr></table>
+    <div style="margin-top:5px">${E.checks.map(c => `<div>${c.ok ? '<b class="up">✓</b>' : '<b class="down">✗</b>'} ${c.name}</div>`).join("")}</div>
+    <div class="note" style="margin-top:5px">Linien im Chart (6M–2J). Tipp: nicht in den ersten 30 Min. nach Börsenstart kaufen. Schätzung nach Faustregeln, keine Garantie.</div></div></div>`;
 }
 const LIVE_SEC = 15;  // Live-Kerzen: je 15 Sekunden eine Kerze aus den 2-Sekunden-Abfragen
 const LIVE_INFO = () => chartType === "candle" ? `LIVE · ${LIVE_SEC}-Sekunden-Kerzen · 15 Min` : "LIVE · alle 2 s · 15 Min";
