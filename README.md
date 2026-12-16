@@ -102,7 +102,8 @@ Einmalig einrichten (geht auch am iPad):
 6. Links auf `clausburg-terminal` tippen, oben steht deine Adresse `https://clausburg-terminal….onrender.com`. Öffnen, beim Benutzernamen irgendwas eingeben, beim Passwort dein Passwort. Tipp: Teilen → „Zum Home-Bildschirm“.
 
 Gut zu wissen:
-- Kostenlos heißt: nach 15 Minuten ohne Aufruf schläft der Server ein, der erste Aufruf danach dauert etwa 1 Minute.
+- Kostenlos heißt eigentlich: nach 15 Minuten ohne Aufruf schläft der Server ein. Damit das nicht passiert, ruft GitHub ihn alle 10 Minuten unter `/ping` auf (`.github/workflows/wachhalten.yml`, kostenlos, weil das Repo öffentlich ist). Andere Adresse bei Render? Dann die Adresse in dieser Datei ändern.
+- Der Server lädt alle Aktien, Devisen, Krypto und Rohstoffe im Hintergrund vor und erneuert sie alle 40 Minuten. Nach einem Neustart dauert das erste Vorladen ein paar Minuten.
 - Jede Änderung, die auf GitHub in `main` landet, geht automatisch online.
 - Yahoo bremst manchmal Anfragen von Cloud-Servern. Kommen online Fehler wie „Too Many Requests“, später nochmal probieren; am PC geht es weiter wie bisher.
 - Die Watchlist wird pro Gerät im Browser gespeichert.

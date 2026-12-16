@@ -143,6 +143,7 @@ c = appmod.app.test_client()
 assert c.get("/").status_code == 401
 assert c.get("/", auth=("x", "falsch")).status_code == 401
 assert c.get("/", auth=("egal", "geheim")).status_code == 200
+assert c.get("/ping").status_code == 200  # Weckdienst braucht kein Passwort
 appmod.PASSWORT = None
 print("OK Passwortschutz")
 
@@ -316,3 +317,16 @@ assert d["kind"] == "krypto" and d["name"] == "Bitcoin" and d["scores"]["quartal
 assert d["signal"] in ("KAUFEN", "BEOBACHTEN", "NICHT KAUFEN") and "Fundamentaldaten" not in d["reason"] and not d["quarters"]
 assert S.news_query("Gold", "GC=F") == '"Gold" when:14d' and c.get("/api/analyze/test").get_json()["kind"] == "aktie"
 print("OK Forex/Krypto/Rohstoffe", {k: len(MK.asset_list(k)["symbols"]) for k in MK.ASSETS}, d["signal"], d["total"])
+
+# Vorladen: gleichzeitige Anfragen fuer dieselbe Aktie gehen nur einmal zu Yahoo
+import threading
+import time
+calls, orig = [], appmod.analyze_symbol
+appmod.analyze_symbol = lambda s: (calls.append(s), time.sleep(0.2), ({"symbol": s}, 200))[2]
+appmod._cache.pop("DOPPELT", None)
+ts = [threading.Thread(target=appmod.analyze_cached, args=("doppelt",)) for _ in range(5)]
+[t.start() for t in ts]; [t.join() for t in ts]
+assert calls == ["DOPPELT"], calls
+assert "SAP.DE" in appmod.warm_symbols() and "BTC-USD" in appmod.warm_symbols()
+appmod.analyze_symbol = orig
+print("OK Vorladen")

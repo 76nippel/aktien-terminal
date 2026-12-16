@@ -1,0 +1,13 @@
+# Weckdienst: ruft alle 10 Minuten die Online-Version auf, damit der Gratis-Server bei Render nicht einschlaeft.
+# GitHub startet geplante Laeufe manchmal ein paar Minuten spaeter, ganz selten schlaeft der Server dann doch kurz ein.
+name: Render wachhalten
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -fsS --max-time 120 https://clausburg-terminal.onrender.com/ping

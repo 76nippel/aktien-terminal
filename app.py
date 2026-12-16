@@ -29,9 +29,15 @@ app = Flask(__name__, static_folder="static")
 PASSWORT = os.environ.get("APP_PASSWORT")  # nur online gesetzt (Render); lokal ohne Passwort
 
 
+@app.get("/ping")
+def ping():
+    """Fuer den Weckdienst: haelt den Gratis-Server bei Render wach, ohne Passwort, ohne Daten."""
+    return "ok"
+
+
 @app.before_request
 def passwort_pruefen():
-    if not PASSWORT:
+    if not PASSWORT or request.path == "/ping":
         return None
     a = request.authorization
     if a and hmac.compare_digest((a.password or "").encode(), PASSWORT.encode()):
@@ -66,17 +72,34 @@ def index():
 
 CACHE_SEC = 3600  # Ergebnisse 1 Stunde merken, damit Startseite und Klicks schnell sind
 _cache = {}
+_locks = {}
 
 
-def analyze_cached(symbol):
+def analyze_cached(symbol, max_age=CACHE_SEC):
     symbol = symbol.upper()
-    hit = _cache.get(symbol)
-    if hit and time.time() - hit[0] < CACHE_SEC:
-        return hit[1], hit[2]
-    data, status = analyze_symbol(symbol)
-    if status == 200:  # Fehler nicht merken, Yahoo kann kurz weg sein
-        _cache[symbol] = (time.time(), data, status)
-    return data, status
+    with _locks.setdefault(symbol, Lock()):  # Vorladen und Browser holen dieselbe Aktie nicht doppelt bei Yahoo
+        hit = _cache.get(symbol)
+        if hit and time.time() - hit[0] < max_age:
+            return hit[1], hit[2]
+        data, status = analyze_symbol(symbol)
+        if status == 200:  # Fehler nicht merken, Yahoo kann kurz weg sein
+            _cache[symbol] = (time.time(), data, status)
+        return data, status
+
+
+def warm_symbols():
+    return start_symbols() + [x for k in MK.ASSETS for x in MK.asset_list(k)["symbols"]]
+
+
+def _warm_loop():
+    """Alle Listen im Hintergrund vorladen und vor Ablauf des Caches erneuern, damit der Browser fertige Ergebnisse bekommt."""
+    while True:
+        try:
+            with ThreadPoolExecutor(3) as ex:  # 3 gleichzeitig, mehr bremst Yahoo aus
+                list(ex.map(lambda s: analyze_cached(s, max_age=40 * 60), warm_symbols()))
+        except Exception:
+            traceback.print_exc()
+        time.sleep(5 * 60)
 
 
 @app.get("/api/analyze/<symbol>")
@@ -524,6 +547,7 @@ def paper_autostart():
     if _paper_thread is None and not app.testing:
         _paper_thread = Thread(target=_paper_loop, daemon=True)
         _paper_thread.start()
+        Thread(target=_warm_loop, daemon=True).start()
 
 
 _idx = {}
