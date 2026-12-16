@@ -2,6 +2,13 @@
 <html lang="de">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Clausburg">
+<meta name="theme-color" content="#000000">
+<link rel="apple-touch-icon" href="/static/icon.png">
 <title>CLAUSBURG TERMINAL</title>
 <style>
   :root { --bg:#000; --panel:#0a0a0a; --line:#2a2a2a; --amber:#ffa028; --text:#e8e8e8; --dim:#8a8a8a;
@@ -91,6 +98,23 @@
   .heat div:hover { outline:2px solid var(--amber); z-index:1; }
   .heat .hg { background:#161616; color:var(--amber); font-size:11px; padding:1px 4px; cursor:default; }
   .heat .hg:hover { outline:0; }
+  /* iPhone / schmale Bildschirme: alles untereinander, Reiter wischbar */
+  body { padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); -webkit-text-size-adjust:100%; }
+  @media (max-width:760px) {
+    .top { position:sticky; top:0; z-index:5; padding:6px 8px; gap:8px; }
+    .top input { font-size:16px; min-width:0; } /* ab 16px zoomt Safari beim Tippen nicht */
+    #clock, .keys > span { display:none; }
+    .keys { flex-wrap:nowrap; overflow-x:auto; padding:4px 6px; -webkit-overflow-scrolling:touch; scrollbar-width:none; }
+    .keys button { flex:none; padding:8px 10px; }
+    .wrap { grid-template-columns:minmax(0,1fr); }
+    .wrap > div:first-child { order:2; }
+    .main, .home, .ov, .ov2, .hgrid, .qrow, .bt-grid { grid-template-columns:minmax(0,1fr); }
+    .span2, .span3, .span4 { grid-column:auto; }
+    .ov, .qrow, .ov2, .tabc.main { padding-left:0; padding-right:0; }
+    .panel .body { overflow-x:auto; }
+    .signal .word { font-size:24px; } .big { font-size:22px; }
+    .tabs span { padding:9px 12px; }
+  }
 </style>
 </head>
 <body>
@@ -203,7 +227,7 @@ function stockColumns(kind = "aktien") {  // links KAUFEN, Mitte BEOBACHTEN, rec
   };
   const done = rows.length + failed.length;
   return `<div class="home">${col("KAUFEN")}${col("BEOBACHTEN")}${col("NICHT KAUFEN")}
-    <div class="panel" style="grid-column:span 3"><div class="body note">${STK.err ? `<span class="down">${title}-Liste nicht erreichbar: ${esc(STK.err)}</span><br>` : ""}
+    <div class="panel span3"><div class="body note">${STK.err ? `<span class="down">${title}-Liste nicht erreichbar: ${esc(STK.err)}</span><br>` : ""}
     ${STK.busy ? `<span class="amber">LADE … ${done} von ${STK.syms.length} bewertet</span><br>` : ""}
     ${kind === "aktien" ? `Bewertet werden die Aktien aus <b>startseite.txt</b> plus deine Watchlist. Daten werden 1 Stunde zwischengespeichert, F5 lädt neu.` : `Bewertet werden die ${title}-Werte aus markets.py (ASSETS). Ohne Bilanzen zählen nur Trend, Quant-Kennzahlen und News.`} Klick öffnet die Analyse.
     ${failed.length ? `<br><span class="down">Keine Daten für:</span> ${failed.map(f => `<span title="${esc(f.err)}">${esc(f.sym)}</span>`).join(", ")}<br><span class="dim">Grund (${esc(failed[0].sym)}): ${esc(failed[0].err)}</span>` : ""}
