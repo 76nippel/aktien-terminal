@@ -50,7 +50,7 @@ Oben auf **QUANT 3D** klicken, `F6` drücken oder in der Analyse den Knopf **QUA
 - **ORDER-FLOW:** dieselbe Landschaft als Netto-Kauf- (grün, nach oben) oder Verkaufsdruck (rot, nach unten), geschätzt mit Bulk Volume Classification.
 - **Kennzahlen:** VWAP, POC, Value Area (70 % des Volumens), VPIN, Kyle-Lambda, Amihud-Illiquidität, Roll- und Corwin-Schultz-Spread, Varianz-Quotient, realisierte Volatilität, dazu eine kurze **Lesart** in Worten.
 
-Ziehen mit Maus oder Finger dreht, Mausrad oder zwei Finger zoomen. Enter mit einem neuen Ticker bleibt in der 3D-Ansicht.
+Darunter stehen auch hier Volatilitäts-Oberfläche, Monte-Carlo-Fächer und Korrelations-Netz. Ziehen mit Maus oder Finger dreht, Mausrad oder zwei Finger zoomen. Enter mit einem neuen Ticker bleibt in der 3D-Ansicht.
 Wichtig: Yahoo liefert kein echtes Orderbuch. Alles ist aus Kurs- und Volumenbalken geschätzt (Rechnung in `microstructure.py`). Das fließt nicht ins KAUFEN-Signal ein.
 
 ## Alarme
