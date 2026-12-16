@@ -7,6 +7,7 @@ import os
 import socket
 import time
 import traceback
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import webbrowser
 from pathlib import Path
@@ -496,7 +497,51 @@ def fx_usd(cur):
     return hit[1] / div
 
 
+GIST_TOKEN = os.environ.get("GIST_TOKEN")  # nur online: Konto zusaetzlich in einem geheimen GitHub-Gist sichern
+_gist = {"id": None, "ready": False}
+
+
+def gist_api(path, body=None, method="GET"):
+    req = urllib.request.Request("https://api.github.com" + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {GIST_TOKEN}", "Accept": "application/vnd.github+json",
+                                          "User-Agent": "clausburg-terminal"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read())
+
+
+def gist_pull():
+    """Nach einem Neustart: Konto aus dem Gist holen, denn der Gratis-Server verliert dabei seine Dateien."""
+    for g in gist_api("/gists?per_page=100"):
+        if PAPER_FILE.name in g["files"]:
+            _gist["id"] = g["id"]
+            PAPER_FILE.write_text(gist_api(f"/gists/{g['id']}")["files"][PAPER_FILE.name]["content"], encoding="utf-8")
+            break
+    _gist["ready"] = True  # erst jetzt speichern, sonst wuerde ein Netzfehler das Konto mit 1000 $ ueberschreiben
+
+
+def paper_save(s):
+    txt = json.dumps(s)
+    PAPER_FILE.write_text(txt, encoding="utf-8")
+    if not (GIST_TOKEN and _gist["ready"]):
+        return
+    try:
+        files = {PAPER_FILE.name: {"content": txt}}
+        if _gist["id"]:
+            gist_api(f"/gists/{_gist['id']}", {"files": files}, "PATCH")
+        else:
+            _gist["id"] = gist_api("/gists", {"description": "Clausburg Terminal: Paper-Trading-Konto", "public": False,
+                                              "files": files}, "POST")["id"]
+    except Exception:  # GitHub kurz weg: lokal ist gespeichert, naechster Trade versucht es wieder
+        traceback.print_exc()
+
+
 def paper_load():
+    if GIST_TOKEN and not _gist["ready"]:
+        try:
+            gist_pull()
+        except Exception:
+            traceback.print_exc()
     try:
         return json.loads(PAPER_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -522,7 +567,7 @@ def paper_run():
             except Exception:  # Wechselkurs fehlt: Aktie diesmal auslassen
                 traceback.print_exc()
         paper.step(s, quotes)
-        PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
+        paper_save(s)
         return s
 
 
@@ -585,7 +630,7 @@ def paper_run_now():
 def paper_reset():
     with _paper_lock:
         s = paper.new_state()
-        PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
+        paper_save(s)
     return jsonify(paper_out(s))
 
 

@@ -330,3 +330,27 @@ assert calls == ["DOPPELT"], calls
 assert "SAP.DE" in appmod.warm_symbols() and "BTC-USD" in appmod.warm_symbols()
 appmod.analyze_symbol = orig
 print("OK Vorladen")
+
+# Paper-Konto online im Gist: nach Neustart zurueckholen, danach jede Aenderung hochladen
+gists, aufrufe = {}, []
+def fake_gist(path, body=None, method="GET"):
+    aufrufe.append((method, path))
+    if method == "POST":
+        gists["g1"] = body["files"]; return {"id": "g1"}
+    if method == "PATCH":
+        gists["g1"] = body["files"]; return {}
+    if path.startswith("/gists?"):
+        return [{"id": k, "files": v} for k, v in gists.items()]
+    return {"files": gists[path.split("/")[-1]]}
+appmod.gist_api, appmod.GIST_TOKEN = fake_gist, "x"
+appmod.PAPER_FILE.unlink(missing_ok=True); appmod._gist.update(id=None, ready=False)
+s = appmod.paper_load(); s["cash"] = 1234.5; appmod.paper_save(s)   # erstes Speichern legt den Gist an
+assert ("POST", "/gists") in aufrufe and gists
+appmod.PAPER_FILE.unlink(); appmod._gist.update(id=None, ready=False)  # Neustart: Datei weg
+assert appmod.paper_load()["cash"] == 1234.5
+s["cash"] = 99; appmod.paper_save(s); assert aufrufe[-1] == ("PATCH", "/gists/g1")
+appmod.PAPER_FILE.unlink(); appmod._gist.update(id=None, ready=False)
+appmod.gist_api = lambda *a, **k: 1 / 0  # GitHub nicht erreichbar: nichts ueberschreiben
+appmod.paper_save(appmod.paper_load()); assert '"cash": 99' in gists["g1"][appmod.PAPER_FILE.name]["content"]
+appmod.GIST_TOKEN = None
+print("OK Paper-Konto im Gist")
