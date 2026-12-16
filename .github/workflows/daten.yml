@@ -1,0 +1,29 @@
+# Holt alle 30 Minuten die Yahoo-Daten (GitHub wird von Yahoo nicht gesperrt, Render schon)
+# und legt sie im Zweig "daten" ab. Die Online-Version bei Render liest sie von dort.
+name: Daten vorladen
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [claude/project-thread-g7ajzs]  # TEMP-TEST
+permissions:
+  contents: write
+concurrency: daten
+jobs:
+  laden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -q -r requirements.txt
+      - run: python vorladen.py /tmp/daten.json
+      - run: |
+          cd /tmp && mkdir d && cd d && git init -q -b daten && cp /tmp/daten.json .
+          git add daten.json
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -qm "Daten $(date -u +%FT%TZ)"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" daten

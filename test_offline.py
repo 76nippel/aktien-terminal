@@ -363,3 +363,10 @@ assert "ready" in appmod.app.test_client().get("/api/overview?list=krypto").get_
 p = appmod.app.test_client().get("/ping").get_data(as_text=True)
 assert p.startswith("ok vorgeladen="), p
 print("OK Liste sofort:", p)
+
+# Online (Render): fertige Daten aus GitHub uebernehmen
+appmod.daten_laden(json.dumps({"t": time.time() - 600, "cache": {"ZZZ": {"symbol": "ZZZ", "signal": "KAUFEN"}},
+                               "home": {"markets": {"x": 1}}, "fx": {"EUR": 1.1}}))
+assert appmod.analyze_cached("zzz")[0]["signal"] == "KAUFEN" and appmod.fx_usd("EUR") == 1.1
+assert "daten_alter=10min" in appmod.app.test_client().get("/ping").get_data(as_text=True)
+print("OK Daten von GitHub")
