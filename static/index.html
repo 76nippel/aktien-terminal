@@ -46,7 +46,8 @@
   .home tr { cursor:pointer; } .home tr:hover td { background:#1a1a1a; }
   .home h2.KAUFEN { background:var(--up); color:#000; } .home h2.BEOBACHTEN { background:var(--amber); color:#000; } .home h2.NICHT { background:var(--down); color:#000; }
   .top .home-btn { cursor:pointer; }
-  .home tr.grp { cursor:default; } .home tr.grp td { background:#161616; color:var(--amber); padding-top:6px; border-bottom:1px solid var(--line); }
+  .grpbox { border:1px solid var(--line); margin-bottom:8px; }
+  .grphd { background:#161616; color:var(--amber); padding:3px 6px; font-weight:bold; border-bottom:1px solid var(--line); }
 </style>
 </head>
 <body>
@@ -92,7 +93,7 @@ function metricTable(list, cur) {
 }
 
 // Gruppen auf der Startseite; deutsche Börsen enden auf .DE/.F, US-Aktien haben keine Endung
-const REGIONS = [["DEUTSCHLAND", s => /\.(DE|F)$/.test(s)], ["USA", s => !s.includes(".")], ["ANDERE", s => s.includes(".") && !/\.(DE|F)$/.test(s)]];
+const REGIONS = [["DEUTSCHE AKTIEN", s => /\.(DE|F)$/.test(s)], ["US-AKTIEN", s => !s.includes(".")], ["ANDERE", s => s.includes(".") && !/\.(DE|F)$/.test(s)]];
 async function home(fresh) {
   const run = current = { home: true };  // merkt sich, ob inzwischen etwas anderes geöffnet wurde
   $("#out").innerHTML = `<div id="msg">LADE STARTSEITE …</div>`;
@@ -105,13 +106,15 @@ async function home(fresh) {
   const rows = [], failed = [];
   const col = (sig) => {
     const list = rows.filter(r => r.signal === sig).sort((a, b) => (b.total ?? 0) - (a.total ?? 0));
-    return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${sig} <span>${list.length}</span></h2><div class="body"><table>
-      <tr><th>Aktie</th><th>Kurs</th><th>Heute</th><th>Score</th></tr>
-      ${REGIONS.map(([name, test]) => { const part = list.filter(r => test(r.symbol)); return part.length ? `<tr class="grp"><td colspan="4">${name} <span class="dim">${part.length}</span></td></tr>` + part.map(r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
+    const row = r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
         <td>${fmt(r.price, "price", r.currency)}</td>
         <td class="${r.change_pct >= 0 ? "up" : "down"}">${r.change_pct == null ? "" : (r.change_pct >= 0 ? "+" : "") + r.change_pct.toFixed(2) + "%"}</td>
-        <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`).join("") : ""; }).join("") || '<tr><td class="dim">keine</td></tr>'}
-      </table></div></div>`;
+        <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`;
+    // je Region ein eigener Block; DE und USA immer sichtbar, ANDERE nur wenn vorhanden
+    const blocks = REGIONS.map(([name, test], i) => { const part = list.filter(r => test(r.symbol)); return (part.length || i < 2) ?
+      `<div class="grpbox"><div class="grphd">${name} <span class="dim">${part.length}</span></div><table>
+        <tr><th>Aktie</th><th>Kurs</th><th>Heute</th><th>Score</th></tr>${part.map(row).join("") || '<tr><td class="dim">keine</td></tr>'}</table></div>` : ""; }).join("");
+    return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${sig} <span>${list.length}</span></h2><div class="body">${blocks}</div></div>`;
   };
   const draw = () => {
     if (current !== run) return;
