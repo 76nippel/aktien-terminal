@@ -74,6 +74,19 @@
   .tile td { padding:2px 2px; } .tile tr:nth-child(even) td { background:none; }
   @media (max-width:1300px) { .eq { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:900px) { .ov { grid-template-columns:minmax(0,1fr); } }
+  #out { min-width:0; }
+  .tape { overflow:hidden; white-space:nowrap; background:#0a0a0a; border:1px solid var(--line); margin-bottom:4px; }
+  .tape-in { display:inline-block; padding:5px 8px; }
+  .tape-in.run { padding:5px 0; animation:tape linear infinite; } .tape:hover .tape-in { animation-play-state:paused; }
+  .ti { margin:0 22px; } .ti b { color:var(--amber); font-weight:normal; }
+  @keyframes tape { from { transform:translateX(0); } to { transform:translateX(-50%); } }
+  .hgrid { display:grid; gap:4px; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  @media (max-width:1100px) { .hgrid { grid-template-columns:minmax(0,1fr); } }
+  .heat { position:relative; background:#000; }
+  .heat div { position:absolute; overflow:hidden; border:1px solid #000; cursor:pointer; padding:3px 4px; line-height:1.15; color:#fff; text-shadow:0 1px 2px #000; }
+  .heat div:hover { outline:2px solid var(--amber); z-index:1; }
+  .heat .hg { background:#161616; color:var(--amber); font-size:11px; padding:1px 4px; cursor:default; }
+  .heat .hg:hover { outline:0; }
 </style>
 </head>
 <body>
@@ -84,6 +97,7 @@
 </div>
 <div class="keys">
   <button id="nav-home" onclick="home()"><b>ESC</b>STARTSEITE</button>
+  <button id="nav-stocks" onclick="stocksView()"><b>F3</b>AKTIEN</button>
   <button id="nav-an" onclick="load(current?.symbol || $('#cmd').value)"><b>ENTER</b>ANALYSE</button>
   <button id="nav-quant" onclick="quantView()"><b>F6</b>QUANT 3D</button>
   <button id="nav-paper" onclick="paperView()"><b>F4</b>PAPER-TRADING</button>
@@ -134,55 +148,248 @@ function metricTable(list, cur) {
   return "<table>" + list.map(m => `<tr title="${m.note || ""}"><td>${m.name}</td><td>${fmt(m.value, m.fmt, cur)}</td><td>${bar(m.score)}</td></tr>`).join("") + "</table>";
 }
 
-// Gruppen auf der Startseite; deutsche Börsen enden auf .DE/.F, US-Aktien haben keine Endung
+// Gruppen der Aktien-Listen; deutsche Börsen enden auf .DE/.F, US-Aktien haben keine Endung
 const REGIONS = [["DEUTSCHE AKTIEN", s => /\.(DE|F)$/.test(s)], ["US-AKTIEN", s => !s.includes(".")], ["ANDERE", s => s.includes(".") && !/\.(DE|F)$/.test(s)]];
-async function home(fresh) {
-  const run = current = { home: true };  // merkt sich, ob inzwischen etwas anderes geöffnet wurde
-  setRedraw(() => {});
-  $("#out").innerHTML = `<div id="msg">LADE STARTSEITE …</div>`;
-  let syms;
-  try {
-    const r = await fetch(`/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}${fresh ? "&fresh=1" : ""}`);
-    syms = (await r.json()).symbols;
-  } catch (e) { $("#out").innerHTML = `<div id="msg" class="down">Startseite konnte nicht geladen werden: ${esc(e.message)}</div>`; return; }
-  if (current !== run) return;
-  const rows = [], failed = [];
+// Aktien aus startseite.txt + Watchlist: einmal laden, Heatmap (Startseite) und Reiter AKTIEN nutzen dieselben Daten
+const STK = { rows: [], failed: [], syms: [], busy: false, t: 0, gen: 0, err: null };
+let onStocks = () => {};
+async function loadStocks(fresh) {
+  if (STK.busy && !fresh) return onStocks();
+  if (fresh || Date.now() - STK.t > 3600e3) Object.assign(STK, { rows: [], failed: [], t: Date.now() });  // nach 1 Stunde neu bewerten
+  const gen = ++STK.gen; STK.busy = true;
+  const o = await getJSON(`/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}${fresh ? "&fresh=1" : ""}`);
+  if (gen !== STK.gen) return;
+  STK.err = o.error || null; STK.syms = o.symbols || [];
+  const have = new Set([...STK.rows.map(r => r.symbol), ...STK.failed.map(f => f.sym)]), queue = STK.syms.filter(s => !have.has(s));
+  onStocks();
+  const worker = async () => {  // je Aktie eine Anfrage, 3 gleichzeitig, damit Yahoo nicht blockt
+    while (queue.length && gen === STK.gen) {
+      const sym = queue.shift();
+      try {
+        const r = await fetch("/api/analyze/" + encodeURIComponent(sym)), d = await r.json();
+        if (gen !== STK.gen) return;
+        if (r.ok && d.signal) { checkSignal(d); STK.rows.push(d); } else STK.failed.push({ sym, err: d.error || r.status });
+      } catch (e) { STK.failed.push({ sym, err: e.message }); }
+      onStocks();
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (gen === STK.gen) { STK.busy = false; onStocks(); }
+}
+const stkRows = () => STK.rows.filter(r => STK.syms.includes(r.symbol));
+function stockColumns() {  // links KAUFEN, Mitte BEOBACHTEN, rechts NICHT KAUFEN, je Land ein Block
+  const rows = stkRows(), failed = STK.failed;
   const col = (sig) => {
     const list = rows.filter(r => r.signal === sig).sort((a, b) => (b.total ?? 0) - (a.total ?? 0));
     const row = r => `<tr onclick="load('${esc(r.symbol)}')" title="${esc(r.name)}"><td><span class="amber">${esc(r.symbol)}</span><br><span class="dim">${esc(r.name)}</span></td>
         <td>${fmt(r.price, "price", r.currency)}</td>
         <td class="${r.change_pct >= 0 ? "up" : "down"}">${r.change_pct == null ? "" : (r.change_pct >= 0 ? "+" : "") + r.change_pct.toFixed(2) + "%"}</td>
         <td>${r.total ?? "n/a"}${bar(r.total == null ? null : r.total / 100)}</td></tr>`;
-    // je Region ein eigener Block; DE und USA immer sichtbar, ANDERE nur wenn vorhanden
     const blocks = REGIONS.map(([name, test], i) => { const part = list.filter(r => test(r.symbol)); return (part.length || i < 2) ?
       `<div class="grpbox"><div class="grphd">${name} <span class="dim">${part.length}</span></div><table>
         <tr><th>Aktie</th><th>Kurs</th><th>Heute</th><th>Score</th></tr>${part.map(row).join("") || '<tr><td class="dim">keine</td></tr>'}</table></div>` : ""; }).join("");
     return `<div class="panel"><h2 class="${sig.split(" ")[0]}">${sig} <span>${list.length}</span></h2><div class="body">${blocks}</div></div>`;
   };
-  const draw = () => {
-    if (current !== run) return;
-    const done = rows.length + failed.length;
-    $("#out").innerHTML = `<div class="home">${col("KAUFEN")}${col("BEOBACHTEN")}${col("NICHT KAUFEN")}
-      <div class="panel" style="grid-column:span 3"><div class="body note">${done < syms.length ? `<span class="amber">LADE … ${done} von ${syms.length} Aktien bewertet</span><br>` : ""}
-      Bewertet werden die Aktien aus <b>startseite.txt</b> plus deine Watchlist. Klick auf eine Aktie öffnet die Analyse. Daten werden 1 Stunde zwischengespeichert, F5 lädt neu.
-      ${failed.length ? `<br><span class="down">Keine Daten für:</span> ${failed.map(f => `<span title="${esc(f.err)}">${esc(f.sym)}</span>`).join(", ")}<br><span class="dim">Grund (${esc(failed[0].sym)}): ${esc(failed[0].err)}</span>` : ""}
-      <br>Keine Anlageberatung.</div></div></div>`;
-  };
-  draw();
-  const queue = [...syms];
-  const worker = async () => {  // je Aktie eine Anfrage, 3 gleichzeitig, damit Yahoo nicht blockt
-    while (queue.length && current === run) {
-      const sym = queue.shift();
-      try {
-        const r = await fetch("/api/analyze/" + encodeURIComponent(sym));
-        const d = await r.json();
-        if (r.ok && d.signal) checkSignal(d);
-        r.ok && d.signal ? rows.push(d) : failed.push({ sym, err: d.error || r.status });
-      } catch (e) { failed.push({ sym, err: e.message }); }
-      draw();
+  const done = rows.length + failed.length;
+  return `<div class="home">${col("KAUFEN")}${col("BEOBACHTEN")}${col("NICHT KAUFEN")}
+    <div class="panel" style="grid-column:span 3"><div class="body note">${STK.err ? `<span class="down">Aktienliste nicht erreichbar: ${esc(STK.err)}</span><br>` : ""}
+    ${STK.busy ? `<span class="amber">LADE … ${done} von ${STK.syms.length} Aktien bewertet</span><br>` : ""}
+    Bewertet werden die Aktien aus <b>startseite.txt</b> plus deine Watchlist. Klick auf eine Aktie öffnet die Analyse. Daten werden 1 Stunde zwischengespeichert, F5 lädt neu.
+    ${failed.length ? `<br><span class="down">Keine Daten für:</span> ${failed.map(f => `<span title="${esc(f.err)}">${esc(f.sym)}</span>`).join(", ")}<br><span class="dim">Grund (${esc(failed[0].sym)}): ${esc(failed[0].err)}</span>` : ""}
+    <br>Keine Anlageberatung.</div></div></div>`;
+}
+
+// Insider (Vorstände, Aufsichtsräte) und Großinvestoren (Fonds), einmal je Stunde geholt
+let INS = null;
+function loadInsiders(fresh) {
+  if (!INS || fresh || Date.now() - INS.t > 3600e3)
+    INS = { t: Date.now(), p: getJSON(`/api/insiders?extra=${encodeURIComponent(Object.keys(WL()).join(","))}${fresh ? "&fresh=1" : ""}`) };
+  return INS.p;
+}
+function insPanels(I, full) {
+  if (!I) return `<div id="msg">LADE INSIDER-DATEN … (fragt alle Aktien der Liste ab, der erste Aufruf dauert etwa 20–60 Sekunden)</div>`;
+  if (I.error) return `<div class="note down" style="padding:20px">${esc(I.error)}</div>`;
+  const buys = I.insiders.filter(x => x.type === "KAUF"), ins = full ? I.insiders.slice(0, 150) : buys.slice(0, 10);
+  const nr = v => v == null ? na : v.toLocaleString("de-DE", { maximumFractionDigits: 0 });
+  const iRow = x => `<tr onclick="load('${esc(x.symbol)}')" style="cursor:pointer" title="${esc(x.text)}"><td>${deDate(x.date)}</td><td class="amber">${esc(x.symbol)}</td>
+    <td style="white-space:normal;text-align:left">${esc(x.name)}<br><span class="dim">${esc(x.position)}</span></td><td class="${x.type === "KAUF" ? "up" : "down"}">${x.type}</td><td>${nr(x.shares)}</td><td>${!x.value ? na : x.value >= 1e6 ? big(x.value) : nr(x.value)}</td></tr>`;
+  const hRow = x => `<tr onclick="load('${esc(x.symbol)}')" style="cursor:pointer"><td style="white-space:normal">${esc(x.holder)}</td><td class="amber">${esc(x.symbol)}</td>
+    <td class="up">+${(x.pct_change * 100).toFixed(1)}%</td><td>${nr(x.added)}</td><td>${x.pct_held == null ? na : (x.pct_held * 100).toFixed(2) + "%"}</td><td>${deDate(x.date)}</td></tr>`;
+  const t1 = `<div class="grpbox"><div class="grphd">INSIDER-${full ? "KÄUFE UND -VERKÄUFE" : "KÄUFE"} <span class="dim">${full ? I.insiders.length : buys.length} in 180 Tagen</span></div><table>
+    <tr><th>Datum</th><th>Aktie</th><th>Person</th><th>Art</th><th>Stück</th><th>Wert</th></tr>
+    ${ins.map(iRow).join("") || `<tr><td class="dim" colspan="6">Keine Insider-${full ? "Geschäfte" : "Käufe"} in den letzten 180 Tagen.</td></tr>`}</table></div>`;
+  const hold = I.holders.slice(0, full ? 80 : 8);
+  const t2 = `<div class="grpbox"><div class="grphd">GROSSINVESTOREN STOCKEN AUF <span class="dim">${I.holders.length} Meldungen</span></div><table>
+    <tr><th>Investor</th><th>Aktie</th><th>Aufgestockt</th><th>Neue Stück</th><th>Anteil</th><th>Stichtag</th></tr>
+    ${hold.map(hRow).join("") || '<tr><td class="dim" colspan="6">Keine Daten.</td></tr>'}</table></div>`;
+  const note = `<div class="note">Insider = Vorstände, Direktoren und Großaktionäre, die Aktien der eigenen Firma handeln (US-Meldepflicht Form 4). Käufe gelten als gutes Zeichen, Verkäufe haben oft private Gründe.
+    Großinvestoren = Fonds und Banken aus den Quartalsmeldungen (13F, bis 45 Tage Verzug), sortiert nach Wert des Zukaufs. Yahoo hat diese Daten fast nur für US-Aktien. Klick öffnet die Analyse.</div>`;
+  return full ? `<div class="hgrid"><div>${t1}</div><div>${t2}</div></div>${note}` : t1 + t2 + note;
+}
+function stocksView(fresh) {  // Reiter AKTIEN: Kaufen/Beobachten/Nicht-kaufen-Liste plus Insider und Großinvestoren
+  const run = current = { stocks: true }; setRedraw(() => {});
+  $("#out").innerHTML = `<div id="stk"></div><div class="panel" style="margin-top:4px"><h2>INSIDER & GROSSINVESTOREN</h2><div class="body" id="ins">${insPanels(null)}</div></div>`;
+  onStocks = () => { if (current === run) $("#stk").innerHTML = stockColumns(); };
+  onStocks(); loadStocks(fresh);
+  loadInsiders(fresh).then(I => { if (current === run) $("#ins").innerHTML = insPanels(I, true); });
+}
+
+// Startseite: Laufband, 3D-Globus, Heatmap, 3D-Zinskurve, Insider-Käufe
+let MKT = null;
+function home(fresh) {
+  const run = current = { home: true };
+  $("#out").innerHTML = `<div class="tape" id="tape"><div class="tape-in dim">LADE MÄRKTE …</div></div>
+  <div class="hgrid">
+    <div class="panel"><h2>WELTBÖRSEN 3D <span class="dim">grün = steigt heute · rot = fällt · ziehen dreht</span></h2><div class="body">
+      <canvas id="globe" style="height:440px;cursor:grab;touch-action:none"></canvas><div class="note" id="globe-note">Lade Kurse …</div></div></div>
+    <div class="panel"><h2>MARKT-HEATMAP <span class="dim">Größe = Börsenwert · Farbe = heute</span></h2><div class="body">
+      <div class="heat" id="heat" style="height:440px"></div><div class="note" id="heat-note"></div></div></div>
+    <div class="panel"><h2>US-ZINSKURVE 3D <span class="dim">Rendite je Laufzeit, 2 Jahre</span></h2><div class="body" id="yc"><div id="msg">LADE ZINSEN …</div></div></div>
+    <div class="panel"><h2>INSIDER & GROSSINVESTOREN <span class="dim">Käufe · alles im Reiter AKTIEN</span></h2><div class="body" id="ins">${insPanels(null)}</div></div>
+  </div>
+  <div class="body note">Daten von Yahoo Finance und dem US-Finanzministerium, Börsen-Kurse 1 Minute verzögert zwischengespeichert. Keine Anlageberatung.</div>`;
+  run.globe = { yaw: 0.35, pitch: 0.75, zoom: 1, auto: true, m: MKT };
+  spin($("#globe"), run.globe, drawGlobe);
+  setRedraw(drawHeat);
+  onStocks = () => { if (current === run) drawHeat(); };
+  loadStocks(fresh); homeMarkets(run, fresh); homeYields(run, fresh);
+  loadInsiders(fresh).then(I => { if (current === run) $("#ins").innerHTML = insPanels(I); });
+}
+async function homeMarkets(run, fresh) {  // alle 60 s neu, solange die Startseite offen ist
+  const m = await getJSON("/api/markets" + (fresh ? "?fresh=1" : ""));
+  if (current !== run) return;
+  if (m.error) $("#globe-note").innerHTML = `<span class="down">${esc(m.error)}</span>`;
+  else {
+    MKT = m; run.globe.m = m; drawTape(m); drawHeat();
+    const s = m.globe.slice().sort((a, b) => b.chg - a.chg), pc = x => `${esc(x.name)} <span class="${x.chg >= 0 ? "up" : "down"}">${x.chg >= 0 ? "+" : ""}${(x.chg * 100).toFixed(2)}%</span>`;
+    if (s.length) $("#globe-note").innerHTML = `Stärkste Börse heute: ${pc(s[0])} · Schwächste: ${pc(s[s.length - 1])} · ${s.filter(x => x.chg >= 0).length} von ${s.length} im Plus.<br>
+      Bögen = symbolischer Kapitalfluss: von den drei schwächsten zu den drei stärksten Börsen des Tages. Kugelgröße = Stärke der Bewegung.`;
+  }
+  setTimeout(() => current === run && homeMarkets(run), 60000);
+}
+const pfmt = p => p == null ? na : p < 10 ? p.toFixed(4) : p.toLocaleString("de-DE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function drawTape(m) {  // Laufband; Inhalt doppelt, damit es nahtlos weiterläuft
+  const item = t => `<span class="ti"><b>${esc(t.name)}</b> ${pfmt(t.p)} <span class="${t.chg >= 0 ? "up" : "down"}">${t.chg >= 0 ? "▲ +" : "▼ "}${(t.chg * 100).toFixed(2)}%</span></span>`;
+  const s = m.tape.map(item).join(""), el = $("#tape .tape-in");
+  if (!el || !s) return;
+  el.className = "tape-in run"; el.style.animationDuration = m.tape.length * 4 + "s"; el.innerHTML = s + s;
+}
+function heatCol(ch) {  // −3 % tiefrot … 0 grau … +3 % sattgrün
+  const t = Math.max(-1, Math.min(1, ch / 3)), base = [38, 38, 42], to = t >= 0 ? [20, 170, 80] : [210, 40, 40];
+  return `rgb(${base.map((b, i) => Math.round(b + (to[i] - b) * Math.abs(t)))})`;
+}
+function treemap(items, x, y, w, h) {  // "squarified": Kacheln so quadratisch wie möglich, Fläche ~ Wert
+  items = items.filter(i => i.v > 0).sort((a, b) => b.v - a.v);
+  const total = items.reduce((s, i) => s + i.v, 0), out = [];
+  if (!total || w <= 0 || h <= 0) return out;
+  const scale = w * h / total;
+  const worst = row => { const s = row.reduce((a, i) => a + i.v * scale, 0), sh = Math.min(w, h), mx = row[0].v * scale, mn = row[row.length - 1].v * scale;
+    return Math.max(sh * sh * mx / (s * s), s * s / (sh * sh * mn)); };
+  let rest = items;
+  while (rest.length) {
+    let n = 1;
+    while (n < rest.length && worst(rest.slice(0, n + 1)) <= worst(rest.slice(0, n))) n++;
+    const row = rest.slice(0, n), thick = row.reduce((a, i) => a + i.v * scale, 0) / Math.min(w, h);
+    let off = 0;
+    row.forEach(i => { const len = i.v * scale / thick;
+      out.push(w >= h ? { item: i, x, y: y + off, w: thick, h: len } : { item: i, x: x + off, y, w: len, h: thick }); off += len; });
+    if (w >= h) { x += thick; w -= thick; } else { y += thick; h -= thick; }
+    rest = rest.slice(n);
+  }
+  return out;
+}
+function drawHeat() {
+  const el = $("#heat"); if (!el || !el.clientWidth) return;
+  const fx = MKT?.eurusd || 1, cap = r => r.market_cap * (r.currency === "EUR" ? fx : 1);
+  const rows = stkRows().filter(r => r.market_cap > 0), W = el.clientWidth, H = el.clientHeight;
+  const groups = REGIONS.map(([n, test]) => ({ n, l: rows.filter(r => test(r.symbol)) })).filter(g => g.l.length).map(g => ({ ...g, v: Math.sqrt(g.l.reduce((s, r) => s + cap(r), 0)) }));  // Länder-Blöcke nach Wurzel, sonst wäre der DAX neben den US-Riesen unlesbar
+  $("#heat-note").innerHTML = `${STK.busy ? `<span class="amber">LADE … ${STK.rows.length + STK.failed.length} von ${STK.syms.length} Aktien</span> · ` : ""}Aktien aus startseite.txt und Watchlist, Kachelgröße = Börsenwert in US-Dollar innerhalb des Landes${MKT?.eurusd ? ` (1 € = ${MKT.eurusd.toFixed(4)} $)` : ""}. Klick öffnet die Analyse, die Liste nach Signal steht im Reiter AKTIEN.`;
+  if (!groups.length) { el.innerHTML = `<p id="msg" style="margin:0">${STK.err ? esc(STK.err) : "LADE AKTIEN …"}</p>`; return; }
+  const px = v => Math.round(v) + "px";
+  el.innerHTML = treemap(groups, 0, 0, W, H).map(G => `<div class="hg" style="left:${px(G.x)};top:${px(G.y)};width:${px(G.w)};height:16px">${G.item.n}</div>` +
+    treemap(G.item.l.map(r => ({ r, v: cap(r) })), G.x, G.y + 16, G.w, G.h - 16).map(t => {
+      const r = t.item.r, ch = r.change_pct ?? 0, fs = Math.max(9, Math.min(22, Math.min(t.w / 4.5, t.h / 2.6)));
+      return `<div onclick="load('${esc(r.symbol)}')" title="${esc(r.name)} · ${fmt(r.price, "price", r.currency)} · ${ch >= 0 ? "+" : ""}${ch.toFixed(2)}% · ${big(r.market_cap)} ${esc(r.currency || "")} · ${esc(r.signal)}"
+        style="left:${px(t.x)};top:${px(t.y)};width:${px(t.w)};height:${px(t.h)};background:${heatCol(ch)};font-size:${fs.toFixed(0)}px">${t.w > 30 && t.h > 20 ?
+        `<b>${esc(r.symbol.replace(/\.(DE|F)$/, ""))}</b>${t.h > 2.4 * fs ? `<br>${ch >= 0 ? "+" : ""}${ch.toFixed(2)}%` : ""}` : ""}</div>`;
+    }).join("")).join("");
+}
+
+// 3D-Globus: Landpunkte (2°-Raster, Natural Earth), Börsen als leuchtende Kugeln, Bögen als Kapitalfluss
+const LAND_B64 = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAf4AP/AAAAAAAAAAAAAAAAAAAAAAAAX/z///+AAAAAAAABAAAAAAAAAAAAAYd8P///wAA+AAAAAA8AAAAAAAAAAAwAnw////4AAIAAAAAAGAAAAAAAAAAADivwAf//wAAAAADAAf/wAHYAAAAAADoi3sAP//gAAAAAMAD///sAAAAgBgACfwz/AD/+gAAAwAEHf///+/8gBAP/7/nJdjwD/+AAAH/AA7f///////f4P//////h8H/gAAAf/6//f////////Mf/////9H4D8AeAA+ev///////////AP/////4A0B4AAAD5/////////////Af3////gHgA4AAAH5///////////LwAHgH///gHkAAAAAH4/////////+CIAABAB///4D+AAAAGCx/////////4A8AAIAAf///n/gAAAOCD/////////wA4AAAAAf///n/wAAAbP///////////AgAAAAAP/////wAAADf//////////9AAAAAAAF////0YAAAB///////////9AAAAAAAD////8EAAAB///////////5AAAAAAAD////2AAAAB/f5f///////wAAAAAAAD////gAAAAfxnwP///////jAAAAAAAD////AAAAAPCb3///////+CAAAAAAAD///8AAAAAfALf//////+ECAAAAAAAB///8AAAAAGHQP///////mMAAAAAAAA///8AAAAAH+Ai///////E8AAAAAAAAf//wAAAAAP/AA///////BgAAAAAAAAP//gAAAAAf/73///////gAAAAAAAAAD/AQAAAAAf////f/////gAAAAAAAAAF+AQAAAAB///+/n/////AAAAAAAAAAC+AAAAAAB///+f0H////AAAAAAAAAAAeAwAAAAD////f/B///8gAAAAAAAAAAeGEAAAAH////v+B/z/AAAAAAAAAAAAPMAgAAAD////n+A/B+gAAAAAAAAAAAD8AAAAAD////n4AeB/AgAAAAAAAAAAAPAAAAAH////3gAcAfAgAAAAAAAAAAADAAAAAD////6AAcAfggAAAAAAAAAAABDwAAAD////8wAMATAIAAAAAAAAAAAAr/AAAB/////gAKASAAAAAAAAAAAAAAH/gAAA/////gACAAAIAAAAAAAAAAAAH/8AAAaH///AAAAsGAAAAAAAAAAAAAH/+AAAAB//+AAAAUOAAAAAAAAAAAAAP/+AAAAB//8AAAAYegAAAAAAAAAAAAP//gAAAD//4AAAAMeBgAAAAAAAAAAAP//8AAAB//wAAAAGdiuAAAAAAAAAAAf///AAAA//wAAAACAQHgAAAAAAAAAAP///gAAA//wAAAABwAHwgAAAAAAAAAH///AAAA//wAAAAACIDQIAAAAAAAAAH//+AAAAf/wAAAAAAAAAAAAAAAAAAAD//+AAAA//wgAAAAABxAAAAAAAAAAAD//+AAAA//wgAAAAAPxgBAAAAAAAAAA//8AAAA//jgAAAAAf5gAAAAAAAAAAAf/8AAAA//DgAAAAAf/gAAAAAAAAAAAf/8AAAAf/DAAAAAD//4CAAAAAAAAAAf/wAAAAf/DAAAAAH//4AAAAAAAAAAAf/AAAAAf+CAAAAAH//8AAAAAAAAAAAf/AAAAAP8AAAAAAH//+AAAAAAAAAAA/+AAAAAP8AAAAAAH//+AAAAAAAAAAA/+AAAAAH4AAAAAAD//+AAAAAAAAAAA/8AAAAAHwAAAAAADwf8AAAAAAAAAAA/gAAAAAAAAAAAAACAH4AIAAAAAAAAB/wAAAAAAAAAAAAAAAD4AEAAAAAAAAB+AAAAAAAAAAAAAAAAAAAGAAAAAAAAB6AAAAAAAAAAAAAAAAAwAMAAAAAAAAA8AAAAAAAAAAAAAAAAAQAYAAAAAAAAB4AAAAAAAAAAAAAAAAAAAwAAAAAAAAB4AAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAAAAAAAAACAAAAAAAAAAAAAAAAADgAAAAAAAAAAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAAAAAAAAAAAAAAAMAAAAAAAAAeAAIP+f/gAAAAAAAAAAAMAAAAAAABP/+H//////AAAAAAAAAAA+AAAAAf////8////////AAAAAAAOEAPAAAB///////////////gAAAP//T//8AAAH//////////////+AAAH/////4AAAH///////////////8AAE//////4ABw////////////////8AAAD//////gCA////////////////wAAAf/////////////////////////+AAH/AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+const ll3 = (lat, lon) => { const a = lat * Math.PI / 180, b = lon * Math.PI / 180; return [Math.cos(a) * Math.sin(b), Math.sin(a), Math.cos(a) * Math.cos(b)]; };
+const LAND = (() => { const b = atob(LAND_B64), out = [];
+  for (let i = 0; i < 180 * 90; i++) if ((b.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1) out.push(ll3(89 - Math.floor(i / 180) * 2, -179 + (i % 180) * 2));
+  return out; })();
+function drawGlobe(c, st) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+  const R = Math.min(w, h) * 0.42 * st.zoom, cx = w / 2, cy = h / 2, now = performance.now() / 1000;
+  const a = st.yaw, ca = Math.cos(a), sa = Math.sin(a), t = st.pitch - 0.35, ct = Math.cos(t), stt = Math.sin(t);
+  const P = ([x, y, z]) => { const x1 = x * ca + z * sa, z1 = -x * sa + z * ca, y2 = y * ct - z1 * stt, z2 = y * stt + z1 * ct; return [cx + x1 * R, cy - y2 * R, z2]; };
+  let gr = g.createRadialGradient(cx, cy, R * 0.9, cx, cy, R * 1.25);  // Atmosphäre
+  gr.addColorStop(0, "rgba(79,163,255,0.35)"); gr.addColorStop(1, "rgba(79,163,255,0)");
+  g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R * 1.25, 0, 7); g.fill();
+  gr = g.createRadialGradient(cx - R * 0.35, cy - R * 0.4, R * 0.1, cx, cy, R);
+  gr.addColorStop(0, "#0d2540"); gr.addColorStop(1, "#02060c");
+  g.fillStyle = gr; g.beginPath(); g.arc(cx, cy, R, 0, 7); g.fill();
+  g.strokeStyle = "rgba(79,163,255,0.12)"; g.lineWidth = 0.7;  // Längen- und Breitengrade
+  const curve = pts => { g.beginPath(); let on = false; pts.forEach(p => { const q = P(p); if (q[2] < 0) { on = false; return; } on ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); on = true; }); g.stroke(); };
+  for (let lon = -180; lon < 180; lon += 30) curve(Array.from({ length: 61 }, (_, i) => ll3(-90 + i * 3, lon)));
+  for (let lat = -60; lat <= 60; lat += 30) curve(Array.from({ length: 121 }, (_, i) => ll3(lat, -180 + i * 3)));
+  const ds = Math.max(1.2, R / 110);
+  for (const p of LAND) { const q = P(p); if (q[2] <= 0) continue; g.fillStyle = `rgba(110,170,215,${(0.2 + 0.7 * q[2]).toFixed(2)})`; g.fillRect(q[0] - ds / 2, q[1] - ds / 2, ds, ds); }
+  const M = st.m?.globe || [];
+  if (M.length > 3) {  // Bögen: schwächste -> stärkste Börsen, mit wanderndem Lichtpunkt
+    const s = M.slice().sort((x, y) => x.chg - y.chg);
+    for (let k = 0; k < 3; k++) {
+      const A = ll3(s[k].lat, s[k].lon), B = ll3(s[s.length - 1 - k].lat, s[s.length - 1 - k].lon);
+      const om = Math.acos(Math.max(-1, Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2]))) || 1e-6;
+      const arc = Array.from({ length: 49 }, (_, i) => { const u = i / 48, f1 = Math.sin((1 - u) * om) / Math.sin(om), f2 = Math.sin(u * om) / Math.sin(om), lift = 1 + 0.12 * om * Math.sin(Math.PI * u);
+        return P([0, 1, 2].map(j => (A[j] * f1 + B[j] * f2) * lift)); });
+      const vis = q => q[2] > 0 || Math.hypot(q[0] - cx, q[1] - cy) > R;
+      g.strokeStyle = "rgba(255,160,40,0.75)"; g.lineWidth = 1.6; g.setLineDash([5, 6]); g.lineDashOffset = -now * 18;
+      g.beginPath(); let on = false; arc.forEach(q => { if (!vis(q)) { on = false; return; } on ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]); on = true; }); g.stroke(); g.setLineDash([]);
+      const q = arc[Math.floor(((now * 0.35 + k / 3) % 1) * 48)];
+      if (vis(q)) { g.fillStyle = "#fff"; g.beginPath(); g.arc(q[0], q[1], 2.5, 0, 7); g.fill(); }
     }
-  };
-  await Promise.all([worker(), worker(), worker()]);
+  }
+  const shown = M.map(m => [m, P(ll3(m.lat, m.lon))]).filter(([, q]) => q[2] > 0).sort((x, y) => x[1][2] - y[1][2]);
+  shown.forEach(([m, q], i) => {
+    const col = m.chg >= 0 ? "61,220,132" : "255,77,77", r = (3 + Math.min(10, Math.abs(m.chg) * 500)) * (1 + 0.2 * Math.sin(now * 3 + i)) * (0.6 + 0.4 * q[2]);
+    const gl = g.createRadialGradient(q[0], q[1], 0, q[0], q[1], r * 3);
+    gl.addColorStop(0, `rgba(${col},0.9)`); gl.addColorStop(0.3, `rgba(${col},0.45)`); gl.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gl; g.beginPath(); g.arc(q[0], q[1], r * 3, 0, 7); g.fill();
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(q[0], q[1], Math.max(1.5, r * 0.35), 0, 7); g.fill();
+  });
+  const boxes = []; g.font = "10px monospace";  // Beschriftung: vorderste zuerst, überlappende weglassen (Europa liegt eng)
+  shown.slice().reverse().forEach(([m, q]) => {
+    if (q[2] < 0.3) return;
+    const txt = `${m.name} ${m.chg >= 0 ? "+" : ""}${(m.chg * 100).toFixed(1)}%`, bx = [q[0] + 8, q[1] - 8, g.measureText(txt).width, 12];
+    if (boxes.some(b => bx[0] < b[0] + b[2] && b[0] < bx[0] + bx[2] && bx[1] < b[1] + b[3] && b[1] < bx[1] + bx[3])) return;
+    boxes.push(bx); g.fillStyle = "rgba(0,0,0,0.6)"; g.fillRect(bx[0] - 2, bx[1], bx[2] + 4, 12);
+    g.fillStyle = m.chg >= 0 ? "#3ddc84" : "#ff4d4d"; g.fillText(txt, bx[0], bx[1] + 9);
+  });
+  g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText(M.length ? "BÖRSEN HEUTE" : "LADE BÖRSEN …", 8, 14);
+}
+
+// US-Zinskurve als Gebirge: Zeit × Laufzeit × Rendite
+async function homeYields(run, fresh) {
+  const y = await getJSON("/api/yields" + (fresh ? "?fresh=1" : ""));
+  if (current !== run) return;
+  if (y.error) { $("#yc").innerHTML = `<div class="note down" style="padding:20px">${esc(y.error)}</div>`; return; }
+  const show = y.mats.filter(m => ["3M", "2J", "5J", "10J", "30J"].includes(m)), sp = y.spread_10_2;
+  const dv = m => { const d = y.now[m] - y.year_ago[m]; return `<span class="${d >= 0 ? "up" : "down"}">${d >= 0 ? "+" : ""}${d.toFixed(2)}</span>`; };
+  $("#yc").innerHTML = `<canvas id="yc-c" style="height:330px;cursor:grab;touch-action:none"></canvas>
+    <table style="margin-top:4px"><tr><th>Laufzeit</th>${show.map(m => `<th>${m}</th>`).join("")}</tr>
+    <tr><td>Heute</td>${show.map(m => `<td class="amber">${y.now[m].toFixed(2)}%</td>`).join("")}</tr>
+    <tr><td>vs. vor 1 Jahr</td>${show.map(m => `<td>${dv(m)}</td>`).join("")}</tr></table>
+    <div class="note" style="margin-top:4px">${sp == null ? "" : `10 Jahre minus 2 Jahre: <b class="${sp < 0 ? "down" : "up"}">${sp >= 0 ? "+" : ""}${sp.toFixed(2)} Pkt</b>. ${sp < 0
+      ? "Kurve invertiert: kurze Laufzeiten bringen mehr als lange. Das war früher oft ein Vorbote einer Rezession." : "Normale Kurve: lange Laufzeiten bringen mehr Zins."} `}
+    Ziehen dreht. Quelle: ${esc(y.source)}, Stand ${deDate(y.dates[y.dates.length - 1])}.</div>`;
+  spin($("#yc-c"), { yaw: -0.6, pitch: 0.5, zoom: 1, auto: true, grid: () => y.grid, xl: y.dates.map(d => d.slice(0, 7)), yl: y.mats,
+    title: () => "RENDITE IN % · ZEIT → LAUFZEIT" }, draw3D);
 }
 
 async function load(sym, fresh) {
@@ -436,10 +643,10 @@ async function runBt(sym) {
 let redraw = () => {};
 function setRedraw(f) { redraw = f; f(); markNav(); }
 function markNav() {  // aktiven Reiter in der Leiste oben hervorheben
-  const on = current?.home ? "home" : current?.paper ? "paper" : current?.quant ? "quant" : current?.symbol ? "an" : "";
+  const on = current?.home ? "home" : current?.stocks ? "stocks" : current?.paper ? "paper" : current?.quant ? "quant" : current?.symbol ? "an" : "";
   document.querySelectorAll(".keys button").forEach(b => b.classList.toggle("on", b.id === "nav-" + on));
 }
-function refresh() { current?.paper ? paperView() : current?.quant ? quantView(current.symbol) : current?.symbol ? load(current.symbol, true) : home(true); }
+function refresh() { current?.stocks ? stocksView(true) : current?.paper ? paperView() : current?.quant ? quantView(current.symbol) : current?.symbol ? load(current.symbol, true) : home(true); }
 function drawLines(id, labels, series, candles) {
   const c = $("#" + id); if (!c) return;
   const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
@@ -614,6 +821,11 @@ async function quantView(sym) {
       <div class="body">${q3canvas(d, 520)}</div></div>
     <div class="panel"><h2>KENNZAHLEN <span class="dim">${d.metrics.bars} Balken</span></h2><div class="body">${q3facts(d)}</div></div>
     <div class="span4">${QROW}</div>
+    <div class="panel span2"><h2>ORDERBUCH-TIEFE 3D <span class="dim">Wasserfall · grün = Kaufmauern · rot = Verkaufsmauern</span></h2><div class="body">
+      <canvas id="wf" style="height:400px;cursor:grab;touch-action:none"></canvas>
+      <div class="note">Je Handelstag eine Tiefenkurve, die Tage laufen im Zeitraffer von vorne nach hinten. Weiße Linie = VWAP des Tages. Höhe = aufsummiertes Volumen vom Kurs weg:
+      links Kaufinteresse (Unterstützung), rechts Verkaufsinteresse (Widerstand). Yahoo hat kein echtes Orderbuch, darum geschätzt aus dem Handelsvolumen je Preisstufe der letzten 5 Tage.</div></div></div>
+    <div class="panel span2"><h2>FOURIER-SPEKTRUM <span class="dim">versteckte Kurszyklen</span></h2><div class="body" id="fft"><div id="msg">LADE …</div></div></div>
     <div class="panel span2"><h2>VPIN JE TAG <span class="dim">in %, hoch = einseitiger Handel</span></h2><div class="body"><canvas id="q-vpin"></canvas></div></div>
     <div class="panel span2"><h2>VWAP JE TAG</h2><div class="body"><canvas id="q-vwap"></canvas></div></div>
     <div class="panel span4"><div class="body note">Yahoo liefert kein echtes Orderbuch (Level 2). Volumen-Landschaft, Order-Flow und Spreads sind wissenschaftliche Schätzer aus Kurs- und Volumenbalken, keine echten Orders. Keine Anlageberatung.</div></div>
@@ -623,7 +835,8 @@ async function quantView(sym) {
     drawLines("q-vpin", days, [{ v: d.vpin.map(x => x * 100), col: "#c050ff", name: "VPIN" }]);
     drawLines("q-vwap", days, [{ v: d.session_vwap, col: "#ffa028", name: "VWAP" }]);
   });
-  q3start(d); qgraphs(run);
+  q3start(d); qgraphs(run); fourierPanel(run);
+  spin($("#wf"), { yaw: -0.25, pitch: 0.62, zoom: 1.05, auto: false, d, rows: wfData(d) }, drawWF);
 }
 const q3head = (sym, extra = "") => `<h2>${sym ? esc(sym) + " · " : ""}MIKROSTRUKTUR 3D <span>
   <button class="btn" id="q3-vol" onclick="q3.mode='surface';q3btn()">VOLUMEN</button><button class="btn" id="q3-flow" onclick="q3.mode='flow';q3btn()">ORDER-FLOW</button><button class="btn" onclick="q3.auto=!q3.auto">DREHEN</button>${extra}</span></h2>`;
@@ -765,6 +978,86 @@ function draw3D(c, st) {  // Fläche über einem Raster: st.grid() [x][y], Besch
   g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText(st.title(), 8, 14);
 }
 
+// Orderbuch-Tiefe als 3D-Wasserfall: je Handelstag eine Tiefenkurve, die Reihen fließen im Zeitraffer nach hinten
+function wfData(d) {
+  const n = d.sessions.length, nb = d.prices.length, rows = [];
+  for (let i = 0; i < n; i++) {
+    const L = d.prices.map((_, j) => d.surface.slice(Math.max(0, i - 4), i + 1).reduce((s, r) => s + r[j], 0));  // Volumen je Preisstufe, letzte 5 Tage
+    const p = d.session_vwap[i], jp = d.prices.findIndex(x => x >= p), k = jp < 0 ? nb : jp;
+    const depth = new Array(nb).fill(0);
+    for (let j = k - 1, acc = 0; j >= 0; j--) depth[j] = acc += L[j];  // Kaufseite: vom Kurs nach unten aufsummiert
+    for (let j = k, acc = 0; j < nb; j++) depth[j] = acc += L[j];       // Verkaufsseite: nach oben
+    rows.push({ depth, k, p });
+  }
+  const mx = Math.max(...rows.flatMap(r => r.depth)) || 1;
+  rows.forEach(r => r.depth = r.depth.map(v => v / mx));
+  return rows;
+}
+function drawWF(c, st) {
+  const { g, w, h, proj } = cam(c, st), d = st.d, rows = st.rows, n = rows.length, nb = d.prices.length, WN = Math.min(12, n);
+  const span = Math.max(0, n - WN), cyc = span * 0.9 + 3, ph = (performance.now() / 1000) % cyc, head = WN - 1 + Math.min(span, ph / 0.9);  // 0,9 s je Tag, 3 s Pause am Ende
+  const X = j => -1 + 2 * j / (nb - 1), Yr = i => -1 + 2 * (head - i) / WN, H = 0.85;
+  g.strokeStyle = "#1d1d1d"; g.lineWidth = 1;
+  for (let k = 0; k <= 10; k++) { const t = -1 + k / 5; let a = proj(t, -1, 0), b = proj(t, 1, 0); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); }
+  for (let i = Math.max(0, Math.ceil(head - WN)); i <= Math.floor(head); i++) {  // hinten zuerst
+    const r = rows[i], y = Yr(i), fade = Math.max(0.15, 1 - (y + 1) / 2.2);
+    const side = (from, to, col) => {
+      if (to <= from) return;
+      g.beginPath(); let q = proj(X(from), y, 0); g.moveTo(q[0], q[1]);
+      for (let j = from; j < to; j++) { q = proj(X(j), y, r.depth[j] * H); g.lineTo(q[0], q[1]); }
+      q = proj(X(to - 1), y, 0); g.lineTo(q[0], q[1]); g.closePath();
+      g.fillStyle = `rgba(${col},${(0.55 * fade).toFixed(2)})`; g.fill(); g.strokeStyle = `rgba(${col},${fade.toFixed(2)})`; g.lineWidth = 1.2; g.stroke();
+    };
+    side(0, r.k, "61,220,132"); side(r.k, nb, "255,77,77");
+    const P0 = d.prices[0], P1 = d.prices[nb - 1], xp = -1 + 2 * (r.p - P0) / (P1 - P0), a = proj(xp, y, 0), b = proj(xp, y, H * 0.5);
+    g.strokeStyle = `rgba(255,255,255,${fade.toFixed(2)})`; g.lineWidth = 1; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+    if (i === Math.floor(head)) { g.fillStyle = "#fff"; g.font = "11px monospace"; g.fillText(d.sessions[i].slice(5) + " · " + r.p.toFixed(2), b[0] + 4, b[1]); }
+  }
+  g.font = "10px monospace"; g.fillStyle = "#8a8a8a";
+  for (let k = 0; k <= 4; k++) { const j = Math.round(k * (nb - 1) / 4), q = proj(X(j), -1.12, 0); g.fillText(d.prices[j].toFixed(2), q[0] - 16, q[1] + 10); }
+  g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText("ZEITRAFFER: " + d.sessions[Math.max(0, Math.ceil(head - WN))].slice(5) + " → " + d.sessions[Math.floor(head)].slice(5), 8, 14);
+}
+
+// Fourier-Spektrum: zerlegt den Kurs in Zyklen, als Equalizer gezeichnet
+function drawEQ(c, f) {
+  if (!c.isConnected) return;
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (w) {
+    if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+    const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+    const S = f.spectrum, mx = Math.max(...S) || 1, n = S.length, bw = (w - 10) / n, now = performance.now() / 1000, segs = 18, top = 20, base = h - 18;
+    const hot = new Set(f.cycles.map(cy => f.edges.findIndex((e, i) => cy.days >= e && cy.days < f.edges[i + 1])));
+    S.forEach((v, i) => {
+      const lvl = v / mx * (0.94 + 0.06 * Math.sin(now * 4 + i * 1.7)), on = Math.round(lvl * segs);  // leichtes Wippen wie beim Equalizer
+      for (let k = 0; k < segs; k++) {
+        const t = k / segs, col = t < 0.5 ? "61,220,132" : t < 0.8 ? "255,160,40" : "255,77,77", sh = (base - top) / segs;
+        g.fillStyle = k < on ? `rgb(${col})` : "rgba(255,255,255,0.04)";
+        g.fillRect(5 + i * bw + 1, base - (k + 1) * sh + 1, bw - 2, sh - 2);
+      }
+      if (hot.has(i)) { g.fillStyle = "#fff"; g.fillRect(5 + i * bw + 1, base - on * (base - top) / segs - 3, bw - 2, 2); }
+    });
+    g.fillStyle = "#8a8a8a"; g.font = "10px monospace";
+    [5, 10, 20, 50, 100, 200].forEach(p => { const i = f.edges.findIndex(e => e >= p); if (i >= 0 && i < n) g.fillText(p + "T", 5 + i * bw, h - 4); });
+    g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText("STÄRKE JE ZYKLUSLÄNGE (Handelstage) · weiß = stärkste Zyklen", 8, 13);
+  }
+  requestAnimationFrame(() => drawEQ(c, f));
+}
+async function fourierPanel(run) {
+  const f = await getJSON("/api/fourier/" + encodeURIComponent(run.symbol));
+  if (current !== run) return;
+  if (f.error) { $("#fft").innerHTML = `<div class="note" style="padding:20px">${esc(f.error)}</div>`; return; }
+  const cyc = f.cycles.map(c => `<tr><td>Zyklus <b class="amber">${c.days.toFixed(0)} Tage</b></td><td>± ${c.amp.toFixed(1)} %</td>
+    <td class="${c.rising ? "up" : "down"}">${c.rising ? `steigt · Hoch in ~${c.to_high.toFixed(0)} T` : `fällt · Tief in ~${c.to_low.toFixed(0)} T`}</td></tr>`).join("");
+  $("#fft").innerHTML = `<canvas id="fft-c" style="height:220px"></canvas><canvas id="fft-w" style="height:150px;margin-top:6px"></canvas>
+    <table style="margin-top:4px">${cyc}</table>
+    <div class="note" style="margin-top:4px">Fourier-Analyse der letzten ${f.n} Handelstage (Log-Kurs ohne Trend). Hohe Balken = Zykluslänge, in der der Kurs regelmäßig schwingt.
+    Untere Linie: Summe der stärksten Zyklen (orange) und ihre Fortschreibung ${f.ahead} Tage (gestrichelt). Börsenzyklen sind instabil: nur als Zusatz-Hinweis nutzen, keine Prognose.</div>`;
+  drawEQ($("#fft-c"), f);
+  const lab = f.wave.map((_, i) => i === f.past - 1 ? "heute" : (i < f.past ? i - f.past + 1 : "+" + (i - f.past + 1)) + "T");
+  const past = f.wave.map((v, i) => i < f.past ? v : null), fut = f.wave.map((v, i) => i >= f.past - 1 ? v : null), prev = redraw;
+  setRedraw(() => { prev(); drawLines("fft-w", lab, [{ v: past, col: "#ffa028", name: "ZYKLEN %" }, { v: fut, col: "#4fa3ff", name: "FORTSCHREIBUNG" }]); });
+}
+
 // Quant-Grafiken unter dem Kurs-Chart: Volatilitäts-Oberfläche, Monte-Carlo-Fächer, Korrelations-Netz
 async function qgraphs(a) {
   const show = (id, html) => { if (current === a) $(id).innerHTML = html; return current === a; };
@@ -846,6 +1139,7 @@ function drawFan(c, m, past) {
 $("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { current?.quant ? quantView(e.target.value) : load(e.target.value); e.target.select(); } });
 document.addEventListener("keydown", e => {
   if (e.key === "F2") { e.preventDefault(); addWL(); }
+  if (e.key === "F3") { e.preventDefault(); stocksView(); }
   if (e.key === "F4") { e.preventDefault(); paperView(); }
   if (e.key === "F6") { e.preventDefault(); quantView(); }
   if (e.key === "F5") { e.preventDefault(); refresh(); }

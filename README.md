@@ -10,16 +10,23 @@ Voraussetzung: Python 3.10+ (python.org, beim Installieren „Add to PATH" anhak
 
 Beim ersten Start werden die Pakete installiert, danach öffnet sich der Browser.
 Ticker eingeben (z.B. `AAPL`, `MSFT`, deutsche Aktien mit `.DE`: `SAP.DE`, `ALV.DE`) und Enter.
-Oben unter dem Eingabefeld ist eine Reiter-Leiste: STARTSEITE, ANALYSE, QUANT 3D, PAPER-TRADING, + WATCHLIST und NEU LADEN. Alles geht per Klick oder Finger, die roten Kürzel (ESC, F2, F4, F5, F6) sind nur die Tastenkürzel dazu.
+Oben unter dem Eingabefeld ist eine Reiter-Leiste: STARTSEITE, AKTIEN, ANALYSE, QUANT 3D, PAPER-TRADING, + WATCHLIST und NEU LADEN. Alles geht per Klick oder Finger, die roten Kürzel (ESC, F2, F3, F4, F5, F6) sind nur die Tastenkürzel dazu.
 
 ## Startseite
-Beim Öffnen zeigt das Terminal drei Tabellen: links **KAUFEN**, Mitte **BEOBACHTEN**, rechts **NICHT KAUFEN**.
-Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist.
-Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ führt zurück. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
+- **Laufband** oben: DAX, S&P 500, Nasdaq, Dow Jones, Euro Stoxx, Nikkei, Hang Seng, Bitcoin, Ethereum, Gold, Silber, Öl, Euro/Dollar, US-10-Jahres-Zins und VIX (Maus drauf hält es an).
+- **Weltbörsen 3D:** drehbarer Globus, 18 Börsen leuchten grün oder rot je nach Tagesänderung. Die Bögen zeigen symbolisch den Kapitalfluss von den drei schwächsten zu den drei stärksten Börsen des Tages.
+- **Markt-Heatmap:** alle Aktien aus `startseite.txt` und der Watchlist als Kacheln, Größe = Börsenwert, Farbe = heutige Änderung. Klick öffnet die Analyse.
+- **US-Zinskurve 3D:** Renditen der US-Staatsanleihen je Laufzeit über 2 Jahre als Gebirge (Daten vom US-Finanzministerium, sonst Yahoo), mit Hinweis, ob die Kurve invertiert ist.
+- **Insider & Großinvestoren:** die neuesten Insider-Käufe und Fonds, die aufgestockt haben.
+
+## Reiter AKTIEN (F3)
+Die Liste **KAUFEN · BEOBACHTEN · NICHT KAUFEN** (je Land ein Block, beste zuerst) plus die vollständigen Listen der **Insider-Käufe und -Verkäufe** (180 Tage) und der **Großinvestoren**, die zuletzt aufgestockt haben. Insider-Daten hat Yahoo fast nur für US-Aktien.
+Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
 
 ## In der Analyse einer Aktie
 Aufbau wie ein Profi-Terminal: oben Kursleiste mit Volumen, Tageshoch/-tief und Signal, darunter Reiter **ÜBERSICHT · ANALYSE · FINANZEN · VERGLEICH · NEWS · DATENQUELLEN · BACKTEST**.
 Die Übersicht zeigt links Kacheln (Heute, Bewertung, Aktien), in der Mitte den Kurs-Chart und rechts Signal, Analysten-Kursziele, 52 Wochen, Profitabilität und Wachstum, darunter das Firmenprofil.
+Im Reiter QUANT 3D gibt es zusätzlich einen **Orderbuch-Wasserfall 3D** (Kauf- und Verkaufsmauern je Tag im Zeitraffer, geschätzt aus dem Volumen, weil Yahoo kein Orderbuch hat) und ein **Fourier-Spektrum** (versteckte Kurszyklen als Equalizer, mit Fortschreibung).
 Unter dem Chart stehen drei Quant-Grafiken (Rechnung in `quantgraphs.py`):
 - **Volatilitäts-Oberfläche 3D:** implizite Volatilität aus Optionspreisen je Laufzeit und Strike, dazu Skew (wie teuer Crash-Absicherung ist). Optionen gibt es bei Yahoo meist nur für US-Aktien.
 - **Monte-Carlo 6 Monate:** 2000 simulierte Kurspfade mit Rendite und Schwankung des letzten Jahres, Fächer mit 25–75 % und 5–95 %, Wahrscheinlichkeit für einen höheren Kurs und Value at Risk.

@@ -20,6 +20,7 @@ import analysis as A
 import backtest
 import microstructure
 import quantgraphs as QG
+import markets as MK
 import paper
 import sources
 
@@ -346,6 +347,94 @@ def corrnet_route(symbol):
         closes.index = closes.index.date  # deutsche und US-Börse haben andere Zeitzonen
         return QG.corr_net(closes.groupby(level=0).last(), symbol)
     return qg_cached(("corr", symbol + "|" + ",".join(sorted(syms))), run)
+
+
+@app.get("/api/fourier/<symbol>")
+def fourier_route(symbol):
+    return qg_cached(("fft", symbol.upper()), lambda: QG.fourier(
+        yf.Ticker(symbol.upper()).history(period="2y", auto_adjust=True)["Close"].dropna().to_numpy()))
+
+
+def start_symbols(extra=""):
+    """Aktien aus startseite.txt plus Watchlist (Komma-Liste), ohne Duplikate."""
+    lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
+    syms = [l.split("#")[0].strip().upper() for l in lines] + extra.upper().split(",")
+    return list(dict.fromkeys(s for s in syms if s))
+
+
+_home = {}
+
+
+def home_cached(key, sec, fn):
+    """Startseiten-Daten merken (F5 = ?fresh=1 holt neu); Fehler als JSON."""
+    hit = None if request.args.get("fresh") else _home.get(key)
+    if hit and time.time() - hit[0] < sec:
+        return jsonify(hit[1])
+    try:
+        d = clean(fn())
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"{key}: {e}"}), 500
+    if "error" not in d:
+        _home[key] = (time.time(), d)
+    return jsonify(d), 404 if "error" in d else 200
+
+
+@app.get("/api/markets")
+def markets_route():
+    """Weltbörsen für Globus und Laufband, 1 Minute gemerkt."""
+    def one(sym):
+        try:
+            return sym, MK.quote(yf.Ticker(sym).history(period="1mo"))
+        except Exception:
+            return sym, None
+    with ThreadPoolExecutor(8) as ex:
+        return home_cached("markets", 60, lambda: MK.markets(dict(ex.map(one, MK.SYMBOLS))))
+
+
+@app.get("/api/yields")
+def yields_route():
+    """US-Zinskurve der letzten 2 Jahre: Finanzministerium, sonst Yahoo (nur 4 Laufzeiten)."""
+    def run():
+        try:
+            y, rows = dt.date.today().year, {}
+            for year in (y - 1, y):
+                rows.update(MK.parse_treasury(sources.fetch(MK.TREASURY.format(y=year))))
+            d = MK.yield_grid(rows, source="US-Finanzministerium")
+            if "error" not in d:
+                return d
+        except Exception:
+            traceback.print_exc()
+        hist = {lab: yf.Ticker(s).history(period="2y")["Close"] for s, lab in MK.YAHOO_YIELDS}
+        return MK.yield_grid(MK.yahoo_yield_rows(hist), source="Yahoo (4 Laufzeiten)")
+    return home_cached("yields", 6 * 3600, run)
+
+
+@app.get("/api/insiders")
+def insiders_route():
+    """Insider-Käufe/-Verkäufe (180 Tage) und Großinvestoren, die aufgestockt haben, für Startseite + Watchlist."""
+    syms = start_symbols(request.args.get("extra", ""))
+    since = dt.date.today() - dt.timedelta(days=180)
+
+    def one(sym):
+        t = yf.Ticker(sym)
+        try:
+            ins = MK.insider_rows(sym, t.insider_transactions, since)
+        except Exception:
+            ins = []
+        try:
+            hold = MK.holder_rows(sym, t.institutional_holders)
+        except Exception:
+            hold = []
+        return ins, hold
+
+    def run():
+        with ThreadPoolExecutor(6) as ex:
+            res = list(ex.map(one, syms))
+        ins = sorted((x for a, _ in res for x in a), key=lambda x: x["date"], reverse=True)
+        hold = sorted((x for _, b in res for x in b), key=lambda x: -x["added"] * (x["value"] / x["shares"] if x["shares"] else 0))
+        return {"insiders": ins, "holders": hold, "symbols": len(syms)}
+    return home_cached("insiders|" + ",".join(syms), 6 * 3600, run)
 
 
 def fx_usd(cur):
