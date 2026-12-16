@@ -160,10 +160,21 @@ def _analyze_symbol(symbol):
         "scores": scores, "blocks": blocks,
         "quarters": q_table, "news": news, "chart": chart, "checks": checks, "sources": quellen,
         "dates": A.dividend_dates(info, cal, dt.date.today()),
+        "facts": {k: info.get(v) for k, v in FACTS.items()},
         "ratios": {"pe": info.get("trailingPE"), "fpe": info.get("forwardPE"), "ev_ebitda": info.get("enterpriseToEbitda"),
                    "pb": info.get("priceToBook"), "sector_pe": A.SECTOR_PE.get(info.get("sector"))},
     }), 200
 
+
+# Kennzahl-Kacheln der Übersicht: Name im Browser -> Yahoo-Feld
+FACTS = {"open": "open", "day_high": "dayHigh", "day_low": "dayLow", "prev_close": "previousClose", "volume": "volume",
+         "avg_volume": "averageVolume", "pe": "trailingPE", "fpe": "forwardPE", "peg": "trailingPegRatio", "pb": "priceToBook",
+         "beta": "beta", "target_high": "targetHighPrice", "target_mean": "targetMeanPrice", "target_low": "targetLowPrice",
+         "analysts": "numberOfAnalystOpinions", "rec": "recommendationKey", "gross_margin": "grossMargins",
+         "op_margin": "operatingMargins", "profit_margin": "profitMargins", "roa": "returnOnAssets", "roe": "returnOnEquity",
+         "rev_growth": "revenueGrowth", "earn_growth": "earningsGrowth", "shares": "sharesOutstanding", "float": "floatShares",
+         "insiders": "heldPercentInsiders", "institutions": "heldPercentInstitutions", "short": "shortPercentOfFloat",
+         "employees": "fullTimeEmployees", "website": "website", "country": "country", "summary": "longBusinessSummary"}
 
 # Zeitraum -> (Yahoo-Periode, Balkenbreite, Cache-Sekunden). Yahoo liefert höchstens 1-Minuten-Balken.
 RANGES = {"1d": ("1d", "1m", 20), "5d": ("5d", "5m", 60), "1mo": ("1mo", "30m", 300), "6mo": ("6mo", "1d", 3600),

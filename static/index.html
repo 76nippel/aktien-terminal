@@ -53,6 +53,21 @@
   .bt-grid { display:grid; grid-template-columns:minmax(0,2fr) minmax(0,3fr); gap:10px; }
   tr.me td { background:#2a1d08; }
   .grphd { background:#161616; color:var(--amber); padding:3px 6px; font-weight:bold; border-bottom:1px solid var(--line); }
+  .panel h2 .btn { padding:0 6px; margin:0 0 0 3px; font-size:11px; }
+  .panel h2 { flex-wrap:wrap; gap:2px 8px; }
+  .eq { display:grid; gap:4px; grid-template-columns:minmax(0,2.3fr) minmax(320px,1fr); align-items:start; }
+  .strip { display:flex; align-items:baseline; gap:10px; flex-wrap:wrap; padding:8px; border-bottom:1px solid var(--line); }
+  .strip .word { font-weight:bold; padding:2px 8px; }
+  .tabs { display:flex; border-bottom:1px solid var(--line); margin-bottom:4px; overflow-x:auto; }
+  .tabs span { padding:7px 14px; cursor:pointer; color:var(--dim); border-bottom:2px solid transparent; white-space:nowrap; }
+  .tabs span:hover { color:var(--text); } .tabs span.on { color:var(--amber); border-bottom-color:var(--amber); }
+  .ov { display:grid; gap:4px; grid-template-columns:200px minmax(0,1fr) 200px; padding:0 4px; }
+  .ov .col { display:grid; gap:4px; align-content:start; }
+  .ov2 { display:grid; gap:4px; grid-template-columns:minmax(0,2fr) minmax(0,1fr); padding:4px; }
+  .tabc.main { padding:0 4px; }
+  .tile td { padding:2px 2px; } .tile tr:nth-child(even) td { background:none; }
+  @media (max-width:1300px) { .eq { grid-template-columns:minmax(0,1fr); } }
+  @media (max-width:900px) { .ov { grid-template-columns:minmax(0,1fr); } }
 </style>
 </head>
 <body>
@@ -165,6 +180,13 @@ async function load(sym, fresh) {
   current = d; render(d); saveSignal(d); checkSignal(d);
 }
 
+let curTab = "ov";
+function tab(k) {  // Reiter der Aktien-Analyse; Chart neu zeichnen, weil er im versteckten Reiter keine Größe hat
+  curTab = k;
+  document.querySelectorAll(".tabc").forEach(e => e.style.display = e.id === "tc-" + k ? "" : "none");
+  document.querySelectorAll(".tabs span").forEach(e => e.className = e.id === "tab-" + k ? "on" : "");
+  redraw();
+}
 function render(d) {
   const cls = d.signal.split(" ")[0];
   const chg = d.change_pct;
@@ -179,40 +201,70 @@ function render(d) {
      <a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.title)}</a>
      ${n.summary ? `<br><span class="dim">${esc(n.summary)}</span>` : ""} ${sign(n.sentiment)}</div>`).join("") || '<span class="dim">Keine News</span>');
 
+  const f = d.facts || {}, cur = d.currency || "";
+  const v2 = v => fmt(v, "num"), pp = v => fmt(v, "pct"), nb = v => big(v ?? null);
+  const tile = (title, col, rows) => `<div class="panel tile"><h2 style="color:${col}">${title}</h2><div class="body"><table>${
+    rows.map(([k, v, c]) => `<tr><td>${k}</td><td class="${c || ""}">${v}</td></tr>`).join("")}</table></div></div>`;
+  const ud = (v, ref) => v == null || ref == null ? "" : v >= ref ? "up" : "down";
+  const pos = v => v == null ? "" : v >= 0 ? "up" : "down";
+  const TABS = [["ov", "ÜBERSICHT"], ["an", "ANALYSE"], ["fi", "FINANZEN"], ["pe", "VERGLEICH"], ["ne", "NEWS"], ["da", "DATENQUELLEN"], ["bt", "BACKTEST"]];
   $("#out").innerHTML = `
-  <div class="main">
-    <div class="panel span3"><h2>${d.symbol} <span>${[d.exchange, d.sector, d.industry].filter(Boolean).join(" · ")}</span></h2><div class="body">
-      <div class="amber" style="font-size:16px">${d.name || d.symbol}</div>
-      <span class="big" id="live-price">${fmt(d.price, "num")}</span> <span class="dim">${d.currency || ""}</span>
-      <span id="live-chg" class="${chg >= 0 ? "up" : "down"}" style="font-size:16px"> ${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</span>
+  <div class="eq">
+  <div class="panel eq-left">
+    <h2><span>AKTIENANALYSE <span style="color:var(--text)">${esc(d.symbol)}</span> <span class="dim">${esc(d.name || "")}</span></span><span class="dim">${[d.exchange, d.sector, d.industry].filter(Boolean).map(esc).join(" · ")}</span></h2>
+    <div class="strip">
+      <b class="amber">${esc(d.symbol)}</b>
+      <span class="big" id="live-price">${fmt(d.price, "num")}</span> <span class="dim">${esc(cur)}</span>
+      <span id="live-chg" class="${chg >= 0 ? "up" : "down"}"> ${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</span>
+      <span class="dim">VOL</span> ${nb(f.volume)} <span class="dim">H</span> ${v2(f.day_high)} <span class="dim">L</span> ${v2(f.day_low)} <span class="dim">MKT CAP</span> ${big(d.market_cap)}
       <span id="live-time" class="dim"></span>
-      <button class="btn" style="float:right" onclick="quantView('${esc(d.symbol)}')">QUANT 3D (F6)</button>
-      <div class="dim" style="margin-top:4px">MKT CAP ${big(d.market_cap)} &nbsp; 52W ${fmt(d.low52,"num")} – ${fmt(d.high52,"num")}</div>
+      <span class="word ${cls}" style="margin-left:auto">${d.signal} ${d.total ?? ""}</span>
+    </div>
+    <div class="tabs">${TABS.map(([k, l]) => `<span id="tab-${k}" onclick="tab('${k}')">${l}</span>`).join("")}</div>
+
+    <div class="tabc" id="tc-ov"><div class="ov">
+      <div class="col">
+        ${tile("HEUTE", "var(--amber)", [["Eröffnung", v2(f.open)], ["Hoch", v2(f.day_high), "up"], ["Tief", v2(f.day_low), "down"], ["Vortag", v2(f.prev_close)], ["Volumen", nb(f.volume), "amber"]])}
+        ${tile("BEWERTUNG", "var(--blue)", [["Börsenwert", big(d.market_cap)], ["KGV", v2(f.pe)], ["Fwd-KGV", v2(f.fpe)], ["PEG", v2(f.peg)], ["KBV", v2(f.pb)], ["Div.-Rendite", pp(d.dates?.div_yield)], ["Beta", v2(f.beta)]])}
+        ${tile("AKTIEN", "#c050ff", [["Aktien", nb(f.shares)], ["Streubesitz", nb(f.float)], ["Insider", pp(f.insiders)], ["Institutionen", pp(f.institutions)], ["Leerverkauft", pp(f.short), "down"]])}
+      </div>
+      <div class="panel"><h2><span>KURS <span id="chart-info" class="dim"></span></span><span>${RANGES.map(([k, l]) =>
+        `<button class="btn rbtn" id="r-${k}" onclick="setRange('${k}')">${l}</button>`).join("")}<button class="btn" id="ctype" onclick="chartType = chartType === 'candle' ? 'line' : 'candle'; localStorage.setItem('ctype', chartType); setRange(chartR)"></button></span></h2>
+        <div class="body"><canvas id="chart" style="height:430px"></canvas></div></div>
+      <div class="col">
+        <div class="panel tile"><h2>SIGNAL</h2><div class="signal" style="padding:6px">
+          <div class="word ${cls}">${d.signal}</div><div>SCORE <span class="amber big">${d.total ?? "n/a"}</span><span class="dim">/100</span></div>
+          <div class="note" style="margin-top:4px">${d.reason}</div></div></div>
+        ${tile("KURSZIELE ANALYSTEN", "#c050ff", [["Hoch", v2(f.target_high), "up"], ["Mittel", v2(f.target_mean), ud(f.target_mean, d.price)], ["Tief", v2(f.target_low), "down"], ["Analysten", f.analysts ?? na, "blue"], ["Empfehlung", esc((f.rec || "n/a").toUpperCase()), "amber"]])}
+        ${tile("52 WOCHEN", "var(--amber)", [["Hoch", v2(d.high52), "up"], ["Tief", v2(d.low52), "down"], ["Ø Volumen", nb(f.avg_volume), "blue"]])}
+        ${tile("PROFITABILITÄT", "var(--up)", [["Bruttomarge", pp(f.gross_margin), pos(f.gross_margin)], ["Op. Marge", pp(f.op_margin), pos(f.op_margin)], ["Nettomarge", pp(f.profit_margin), pos(f.profit_margin)], ["ROA", pp(f.roa), pos(f.roa)], ["ROE", pp(f.roe), pos(f.roe)]])}
+        ${tile("WACHSTUM", "var(--blue)", [["Umsatz", pp(f.rev_growth), pos(f.rev_growth)], ["Gewinn", pp(f.earn_growth), pos(f.earn_growth)]])}
+      </div>
+    </div>
+    <div class="ov2">
+      <div class="panel tile"><h2>FIRMENPROFIL</h2><div class="body">${esc(f.summary || "Keine Beschreibung.")}</div></div>
+      ${tile("FIRMA", "var(--amber)", [["Land", esc(f.country || "n/a")], ["Branche", esc(d.industry || "n/a")], ["Mitarbeiter", f.employees ? f.employees.toLocaleString("de-DE") : na, "blue"],
+        ["Website", f.website ? `<a class="blue" href="${esc(f.website)}" target="_blank" rel="noopener">${esc(f.website.replace(/^https?:\/\//, ""))}</a>` : na]])}
     </div></div>
-    <div class="panel"><h2>SIGNAL</h2><div class="signal">
-      <div class="word ${cls}">${d.signal}</div>
-      <div>SCORE <span class="amber big">${d.total ?? "n/a"}</span><span class="dim">/100</span></div>
-      <div class="note" style="margin-top:6px">${d.reason}</div>
-    </div></div>
 
-    <div class="panel span3"><h2>KURS <span id="chart-info" class="dim"></span><span style="float:right">${RANGES.map(([k, l]) =>
-      `<button class="btn rbtn" id="r-${k}" onclick="setRange('${k}')">${l}</button>`).join("")}
-      <button class="btn" id="ctype" onclick="chartType = chartType === 'candle' ? 'line' : 'candle'; localStorage.setItem('ctype', chartType); setRange(chartR)"></button></span></h2><div class="body"><canvas id="chart" style="height:300px"></canvas></div></div>
-    <div class="panel"><h2>SCORE NACH BEREICH</h2><div class="body"><table>${scores}</table>
-      <div class="note" style="margin-top:6px">Gewichtung: Quartal 30% · Bewertung 30% · Quant 25% · News 15%.<br>≥65 KAUFEN · 45–64 BEOBACHTEN · &lt;45 NICHT KAUFEN</div></div></div>
-
-    ${Object.keys(BLOCK_NAMES).map(k => `<div class="panel"><h2>${BLOCK_NAMES[k]} <span>${d.scores[k] ?? "n/a"}</span></h2><div class="body">${metricTable(d.blocks[k], d.currency)}</div></div>`).join("")}
-
-    <div class="panel span2"><h2>QUARTALE</h2><div class="body"><table>
-      <tr><th>Stichtag</th><th>Umsatz</th><th>Bruttogewinn</th><th>Nettogewinn</th><th>EPS</th><th>Marge</th></tr>${q}</table></div></div>
-    <div class="panel span2"><h2>NEWS <span class="dim"><b class="up">+</b> positiv <b class="down">−</b> negativ ○ neutral</span></h2><div class="body news">${news}</div></div>
-    ${datesPanel(d)}
-    ${sourcesPanel(d)}
-    ${peersPanel(d)}
-    <div class="panel span4"><h2>BACKTEST <span class="dim">Wie hätten die Kaufsignale in den letzten Jahren abgeschnitten?</span></h2><div class="body" id="bt">
-      <button class="btn" onclick="runBt('${esc(d.symbol)}')">BACKTEST STARTEN</button> <span class="note">rechnet das Signal Tag für Tag nach, dauert etwa 10–30 Sekunden</span></div></div>
-    <div class="panel span4"><div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Daten (Yahoo Finance, ergänzt um Google News, SEC und optional Finnhub) und kann fehlerhaft oder veraltet sein.</div></div>
+    <div class="tabc main" id="tc-an">
+      <div class="panel span2"><h2>SCORE NACH BEREICH</h2><div class="body"><table>${scores}</table>
+        <div class="note" style="margin-top:6px">Gewichtung: Quartal 30% · Bewertung 30% · Quant 25% · News 15%.<br>≥65 KAUFEN · 45–64 BEOBACHTEN · &lt;45 NICHT KAUFEN</div></div></div>
+      ${datesPanel(d).replace('class="panel"', 'class="panel span2"')}
+      ${Object.keys(BLOCK_NAMES).map(k => `<div class="panel span2"><h2>${BLOCK_NAMES[k]} <span>${d.scores[k] ?? "n/a"}</span></h2><div class="body">${metricTable(d.blocks[k], d.currency)}</div></div>`).join("")}
+    </div>
+    <div class="tabc main" id="tc-fi"><div class="panel span4"><h2>QUARTALE</h2><div class="body"><table>
+      <tr><th>Stichtag</th><th>Umsatz</th><th>Bruttogewinn</th><th>Nettogewinn</th><th>EPS</th><th>Marge</th></tr>${q}</table></div></div></div>
+    <div class="tabc main" id="tc-pe">${peersPanel(d).replace("span3", "span4")}</div>
+    <div class="tabc main" id="tc-ne"><div class="panel span4"><h2>NEWS <span class="dim"><b class="up">+</b> positiv <b class="down">−</b> negativ ○ neutral</span></h2><div class="body news">${news}</div></div></div>
+    <div class="tabc main" id="tc-da">${sourcesPanel(d).replace("span2", "span4")}</div>
+    <div class="tabc main" id="tc-bt"><div class="panel span4"><h2>BACKTEST <span class="dim">Wie hätten die Kaufsignale in den letzten Jahren abgeschnitten?</span></h2><div class="body" id="bt">
+      <button class="btn" onclick="runBt('${esc(d.symbol)}')">BACKTEST STARTEN</button> <span class="note">rechnet das Signal Tag für Tag nach, dauert etwa 10–30 Sekunden</span></div></div></div>
+    <div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Daten (Yahoo Finance, ergänzt um Google News, SEC und optional Finnhub) und kann fehlerhaft oder veraltet sein.</div>
+  </div>
+  <div class="panel eq-right" id="q3side"><h2>MIKROSTRUKTUR 3D</h2><div id="msg">LADE 3D-MODELL …</div></div>
   </div>`;
+  tab(curTab); q3side(d);
   ticks = []; setRange(chartR);
 }
 
@@ -511,6 +563,27 @@ async function quantView(sym) {
   try { d = await (await fetch("/api/micro/" + encodeURIComponent(sym))).json(); } catch (e) { d = { error: e.message }; }
   if (current !== run) return;
   if (d.error) { $("#out").innerHTML = `<div id="msg" class="down">${esc(d.error)}</div>`; return; }
+  $("#out").innerHTML = `<div class="main">
+    <div class="panel span3">${q3head(sym, `<button class="btn" onclick="load('${esc(sym)}')">ANALYSE</button>`)}
+      <div class="body">${q3canvas(d, 520)}</div></div>
+    <div class="panel"><h2>KENNZAHLEN <span class="dim">${d.metrics.bars} Balken</span></h2><div class="body">${q3facts(d)}</div></div>
+    <div class="panel span2"><h2>VPIN JE TAG <span class="dim">in %, hoch = einseitiger Handel</span></h2><div class="body"><canvas id="q-vpin"></canvas></div></div>
+    <div class="panel span2"><h2>VWAP JE TAG</h2><div class="body"><canvas id="q-vwap"></canvas></div></div>
+    <div class="panel span4"><div class="body note">Yahoo liefert kein echtes Orderbuch (Level 2). Volumen-Landschaft, Order-Flow und Spreads sind wissenschaftliche Schätzer aus Kurs- und Volumenbalken, keine echten Orders. Keine Anlageberatung.</div></div>
+  </div>`;
+  const days = d.sessions.map(s => s.slice(5));
+  setRedraw(() => {
+    drawLines("q-vpin", days, [{ v: d.vpin.map(x => x * 100), col: "#c050ff", name: "VPIN" }]);
+    drawLines("q-vwap", days, [{ v: d.session_vwap, col: "#ffa028", name: "VWAP" }]);
+  });
+  q3start(d);
+}
+const q3head = (sym, extra = "") => `<h2>${sym ? esc(sym) + " · " : ""}MIKROSTRUKTUR 3D <span>
+  <button class="btn" id="q3-vol" onclick="q3.mode='surface';q3btn()">VOLUMEN</button><button class="btn" id="q3-flow" onclick="q3.mode='flow';q3btn()">ORDER-FLOW</button><button class="btn" onclick="q3.auto=!q3.auto">DREHEN</button>${extra}</span></h2>`;
+const q3canvas = (d, h) => `<canvas id="q3" style="height:${h}px;cursor:grab;touch-action:none"></canvas>
+  <div class="note">${d.intraday ? "30-Minuten-Balken der letzten " + d.sessions.length + " Handelstage" : "Tageskurse, gruppiert nach Woche (keine Intraday-Daten)"}. Achsen: Zeit → Preis → Volumen.
+  Ziehen dreht, Mausrad oder zwei Finger zoomen. Weiße Linie = VWAP je Tag, orange gestrichelt = POC.</div>`;
+function q3facts(d, short) {
   const m = d.metrics, p = v => v == null ? na : v.toFixed(2), pc = (v, n = 2) => v == null ? na : (v * 100).toFixed(n) + "%";
   const row = (k, val) => `<tr title="${esc(Q3_INFO[k][1])}"><td>${Q3_INFO[k][0]}</td><td>${val}</td></tr>`;
   const sig = (v, a, b) => v == null ? "" : v > a ? "up" : v < b ? "down" : "amber";
@@ -524,33 +597,24 @@ async function quantView(sym) {
     m.variance_ratio == null ? null : m.variance_ratio > 1.1 ? ['blue', "Varianz-Quotient über 1: Bewegungen setzen sich eher fort (Momentum)."]
       : m.variance_ratio < 0.9 ? ['blue', "Varianz-Quotient unter 1: Kurs kehrt eher zum Mittel zurück."] : ['dim', "Varianz-Quotient nahe 1: Kurs läuft zufällig."],
   ].filter(Boolean).map(([c, t]) => `<div class="${c}" style="padding:2px 0">› ${t}</div>`).join("");
-  $("#out").innerHTML = `<div class="main">
-    <div class="panel span3"><h2>${esc(sym)} · MIKROSTRUKTUR 3D <span>
-      <button class="btn" id="q3-vol" onclick="q3.mode='surface';q3btn()">VOLUMEN</button><button class="btn" id="q3-flow" onclick="q3.mode='flow';q3btn()">ORDER-FLOW</button><button class="btn" onclick="q3.auto=!q3.auto">DREHEN</button><button class="btn" onclick="load('${esc(sym)}')">ANALYSE</button></span></h2>
-      <div class="body"><canvas id="q3" style="height:520px;cursor:grab;touch-action:none"></canvas>
-      <div class="note">${d.intraday ? "30-Minuten-Balken der letzten " + d.sessions.length + " Handelstage" : "Tageskurse, gruppiert nach Woche (keine Intraday-Daten)"}. Achsen: Zeit → Preis → Volumen.
-      Ziehen dreht, Mausrad oder zwei Finger zoomen. Weiße Linie = VWAP je Tag, orange gestrichelt = POC.</div></div></div>
-    <div class="panel"><h2>KENNZAHLEN <span class="dim">${m.bars} Balken</span></h2><div class="body"><table>
-      <tr><td>LETZTER KURS</td><td class="amber">${p(d.last)}</td></tr>
-      ${row("vwap", p(m.vwap))}${row("poc", p(m.poc))}${row("va", p(m.va_low) + " – " + p(m.va_high))}
-      ${row("flow_imbalance", `<span class="${sig(m.flow_imbalance, 0.05, -0.05)}">${pc(m.flow_imbalance, 1)}</span>`)}
-      ${row("vpin", `<span class="${m.vpin > 0.6 ? "down" : ""}">${pc(m.vpin, 1)}</span>`)}
-      ${row("kyle_lambda", m.kyle_lambda == null ? na : m.kyle_lambda.toFixed(3) + "%")}
-      ${row("amihud", m.amihud.toFixed(4))}${row("roll_spread", pc(m.roll_spread, 3))}${row("cs_spread", pc(m.cs_spread, 3))}
-      ${row("variance_ratio", p(m.variance_ratio))}${row("realized_vol", pc(m.realized_vol, 1))}
-      </table><div class="note" style="margin-top:4px">Maus über eine Zeile zeigt die Erklärung.</div>
-      <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px"><div class="amber">LESART</div>${read}</div></div></div>
-    <div class="panel span2"><h2>VPIN JE TAG <span class="dim">in %, hoch = einseitiger Handel</span></h2><div class="body"><canvas id="q-vpin"></canvas></div></div>
-    <div class="panel span2"><h2>VWAP JE TAG</h2><div class="body"><canvas id="q-vwap"></canvas></div></div>
-    <div class="panel span4"><div class="body note">Yahoo liefert kein echtes Orderbuch (Level 2). Volumen-Landschaft, Order-Flow und Spreads sind wissenschaftliche Schätzer aus Kurs- und Volumenbalken, keine echten Orders. Keine Anlageberatung.</div></div>
-  </div>`;
-  const days = d.sessions.map(s => s.slice(5));
-  setRedraw(() => {
-    drawLines("q-vpin", days, [{ v: d.vpin.map(x => x * 100), col: "#c050ff", name: "VPIN" }]);
-    drawLines("q-vwap", days, [{ v: d.session_vwap, col: "#ffa028", name: "VWAP" }]);
-  });
-  q3 = { d, mode: "surface", yaw: -0.7, pitch: 0.55, zoom: 1, auto: true };
-  q3btn(); q3events($("#q3")); q3loop(q3);
+  const keys = short ? ["vwap", "poc", "va", "flow_imbalance", "vpin", "kyle_lambda", "variance_ratio"] : Object.keys(Q3_INFO);
+  const val = { vwap: p(m.vwap), poc: p(m.poc), va: p(m.va_low) + " – " + p(m.va_high),
+    flow_imbalance: `<span class="${sig(m.flow_imbalance, 0.05, -0.05)}">${pc(m.flow_imbalance, 1)}</span>`,
+    vpin: `<span class="${m.vpin > 0.6 ? "down" : ""}">${pc(m.vpin, 1)}</span>`, kyle_lambda: m.kyle_lambda == null ? na : m.kyle_lambda.toFixed(3) + "%",
+    amihud: m.amihud.toFixed(4), roll_spread: pc(m.roll_spread, 3), cs_spread: pc(m.cs_spread, 3), variance_ratio: p(m.variance_ratio), realized_vol: pc(m.realized_vol, 1) };
+  return `<table><tr><td>LETZTER KURS</td><td class="amber">${p(d.last)}</td></tr>${keys.map(k => row(k, val[k])).join("")}</table>
+    <div class="note" style="margin-top:4px">Maus über eine Zeile zeigt die Erklärung.</div>
+    <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px"><div class="amber">LESART</div>${read}</div>`;
+}
+function q3start(d) { q3 = { d, mode: "surface", yaw: -0.7, pitch: 0.55, zoom: 1, auto: true }; q3btn(); q3events($("#q3")); q3loop(q3); }
+async function q3side(a) {  // 3D-Modell rechts neben der Aktien-Analyse
+  let d;
+  try { d = await (await fetch("/api/micro/" + encodeURIComponent(a.symbol))).json(); } catch (e) { d = { error: e.message }; }
+  if (current !== a) return;
+  if (d.error) { $("#q3side").innerHTML = `<h2>MIKROSTRUKTUR 3D</h2><div class="body note down">${esc(d.error)}</div>`; return; }
+  $("#q3side").innerHTML = q3head("", `<button class="btn" onclick="quantView('${esc(a.symbol)}')" title="Vollbild (F6)">⛶</button>`)
+    + `<div class="body">${q3canvas(d, 420)}<div style="margin-top:8px">${q3facts(d, true)}</div></div>`;
+  q3start(d);
 }
 function q3btn() { $("#q3-vol").style.background = q3.mode === "surface" ? "#3a2808" : ""; $("#q3-flow").style.background = q3.mode === "flow" ? "#3a2808" : ""; }
 function q3events(c) {
@@ -573,7 +637,7 @@ function q3events(c) {
 }
 function q3loop(st) {
   const c = $("#q3");
-  if (!c || !current?.quant || q3 !== st) return;  // Ansicht verlassen oder neu geladen: diese Animation endet
+  if (!c || q3 !== st) return;  // Ansicht verlassen oder neu geladen: diese Animation endet
   if (st.auto) st.yaw += 0.003;
   draw3D(c, st);
   requestAnimationFrame(() => q3loop(st));
@@ -596,7 +660,7 @@ function draw3D(c, st) {
   const P0 = d.prices[0], P1 = d.prices[ny - 1];
   const X = i => nx === 1 ? 0 : -1 + 2 * i / (nx - 1), Y = j => -1 + 2 * j / (ny - 1), Yp = p => -1 + 2 * (p - P0) / (P1 - P0);
   const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
-  const S = Math.min(w, h) * 0.36 * st.zoom;
+  const S = Math.min(w / 3.4, h * 0.36) * st.zoom;  // Ecken ragen beim Drehen bis √2 hinaus
   const proj = (x, y, z) => {
     const xr = x * cy - y * sy, yr = x * sy + y * cy;
     const depth = yr * cp - z * sp, up = yr * sp + z * cp, f = 4 / (4 + depth);
