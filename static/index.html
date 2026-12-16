@@ -197,6 +197,11 @@ async function load(sym, fresh) {
   current = d; render(d); saveSignal(d); checkSignal(d);
 }
 
+const QROW = `<div class="qrow">
+      <div class="panel"><h2>VOLATILITÄTS-OBERFLÄCHE 3D <span class="dim">aus Optionspreisen</span></h2><div class="body" id="qg-vol"><div id="msg">LADE …</div></div></div>
+      <div class="panel"><h2>MONTE-CARLO 6 MONATE <span class="dim">2000 simulierte Kurspfade</span></h2><div class="body" id="qg-mc"><div id="msg">LADE …</div></div></div>
+      <div class="panel"><h2>KORRELATIONS-NETZ 3D <span class="dim">ähnliche Aktien liegen nah</span></h2><div class="body" id="qg-net"><div id="msg">LADE … (lädt ein Jahr Kurse von ~30 Aktien)</div></div></div>
+    </div>`;  // Quant-Grafiken: in der Analyse und im Reiter QUANT 3D
 let curTab = "ov";
 function tab(k) {  // Reiter der Aktien-Analyse; Chart neu zeichnen, weil er im versteckten Reiter keine Größe hat
   curTab = k;
@@ -258,11 +263,7 @@ function render(d) {
         ${tile("WACHSTUM", "var(--blue)", [["Umsatz", pp(f.rev_growth), pos(f.rev_growth)], ["Gewinn", pp(f.earn_growth), pos(f.earn_growth)]])}
       </div>
     </div>
-    <div class="qrow">
-      <div class="panel"><h2>VOLATILITÄTS-OBERFLÄCHE 3D <span class="dim">aus Optionspreisen</span></h2><div class="body" id="qg-vol"><div id="msg">LADE …</div></div></div>
-      <div class="panel"><h2>MONTE-CARLO 6 MONATE <span class="dim">2000 simulierte Kurspfade</span></h2><div class="body" id="qg-mc"><div id="msg">LADE …</div></div></div>
-      <div class="panel"><h2>KORRELATIONS-NETZ 3D <span class="dim">ähnliche Aktien liegen nah</span></h2><div class="body" id="qg-net"><div id="msg">LADE … (lädt ein Jahr Kurse von ~30 Aktien)</div></div></div>
-    </div>
+    ${QROW}
     <div class="ov2">
       <div class="panel tile"><h2>FIRMENPROFIL</h2><div class="body">${esc(f.summary || "Keine Beschreibung.")}</div></div>
       ${tile("FIRMA", "var(--amber)", [["Land", esc(f.country || "n/a")], ["Branche", esc(d.industry || "n/a")], ["Mitarbeiter", f.employees ? f.employees.toLocaleString("de-DE") : na, "blue"],
@@ -594,6 +595,7 @@ async function quantView(sym) {
     <div class="panel span3">${q3head(sym, `<button class="btn" onclick="load('${esc(sym)}')">ANALYSE</button>`)}
       <div class="body">${q3canvas(d, 520)}</div></div>
     <div class="panel"><h2>KENNZAHLEN <span class="dim">${d.metrics.bars} Balken</span></h2><div class="body">${q3facts(d)}</div></div>
+    <div class="span4">${QROW}</div>
     <div class="panel span2"><h2>VPIN JE TAG <span class="dim">in %, hoch = einseitiger Handel</span></h2><div class="body"><canvas id="q-vpin"></canvas></div></div>
     <div class="panel span2"><h2>VWAP JE TAG</h2><div class="body"><canvas id="q-vwap"></canvas></div></div>
     <div class="panel span4"><div class="body note">Yahoo liefert kein echtes Orderbuch (Level 2). Volumen-Landschaft, Order-Flow und Spreads sind wissenschaftliche Schätzer aus Kurs- und Volumenbalken, keine echten Orders. Keine Anlageberatung.</div></div>
@@ -603,7 +605,7 @@ async function quantView(sym) {
     drawLines("q-vpin", days, [{ v: d.vpin.map(x => x * 100), col: "#c050ff", name: "VPIN" }]);
     drawLines("q-vwap", days, [{ v: d.session_vwap, col: "#ffa028", name: "VWAP" }]);
   });
-  q3start(d);
+  q3start(d); qgraphs(run);
 }
 const q3head = (sym, extra = "") => `<h2>${sym ? esc(sym) + " · " : ""}MIKROSTRUKTUR 3D <span>
   <button class="btn" id="q3-vol" onclick="q3.mode='surface';q3btn()">VOLUMEN</button><button class="btn" id="q3-flow" onclick="q3.mode='flow';q3btn()">ORDER-FLOW</button><button class="btn" onclick="q3.auto=!q3.auto">DREHEN</button>${extra}</span></h2>`;
@@ -760,14 +762,16 @@ async function qgraphs(a) {
     spin($("#qg-vol-c"), { yaw: -2.3, pitch: 0.5, zoom: 1, auto: true, grid: () => v.iv, xl: v.days.map(d => d + "T"),
       yl: v.money.map(m => (m * 100).toFixed(0) + "%"), title: () => "IMPLIZITE VOLA JE LAUFZEIT UND STRIKE" }, draw3D);
   });
-  getJSON("/api/montecarlo/" + S).then(m => {
+  getJSON("/api/montecarlo/" + S).then(async m => {
     if (m.error) return show("#qg-mc", `<div class="note" style="padding:20px">${esc(m.error)}</div>`);
     if (!show("#qg-mc", `<canvas id="qg-mc-c" style="height:340px"></canvas>
       <div class="note">Grau = vergangene 6 Monate. Fächer: dunkel 25–75 %, hell 5–95 % der Pfade, Linie = Median. Annahme: Rendite und Schwankung wie im letzten Jahr.</div>
       <table style="margin-top:4px"><tr><td>Wahrscheinlichkeit höher als heute</td><td class="${m.p_up >= 0.5 ? "up" : "down"}">${pc(m.p_up)}</td></tr>
       <tr><td>Median in 6 Monaten</td><td class="amber">${m.median.toFixed(2)}</td></tr>
       <tr title="In 5 % der Pfade ist der Verlust mindestens so groß"><td>Value at Risk 95 %</td><td class="down">−${pc(m.var95)}</td></tr></table>`)) return;
-    const c = $("#qg-mc-c"); new ResizeObserver(() => drawFan(c, m, a.chart.slice(-126).map(p => p.c))).observe(c);
+    const past = (a.chart || (await getJSON(`/api/chart/${S}?r=6mo`)).pts || []).slice(-126).map(p => p.c);  // QUANT 3D hat keine Analyse-Kurse
+    if (!past.length) past.push(m.s0);
+    const c = $("#qg-mc-c"); if (c) new ResizeObserver(() => drawFan(c, m, past)).observe(c);
   });
   getJSON(`/api/corrnet/${S}?extra=${encodeURIComponent(Object.keys(WL()).join(","))}`).then(n => {
     if (n.error) return show("#qg-net", `<div class="note" style="padding:20px">${esc(n.error)}</div>`);
