@@ -43,7 +43,8 @@ class FakeTicker:
     def history(self, **_):
         idx = pd.bdate_range(end="2026-12-14", periods=500)
         rng = np.random.default_rng(1)
-        return pd.DataFrame({"Close": 70 * np.exp(np.cumsum(rng.normal(0.0008, 0.015, 500)))}, index=idx)
+        c = 70 * np.exp(np.cumsum(rng.normal(0.0008, 0.015, 500)))
+        return pd.DataFrame({"Open": c * 0.995, "High": c * 1.01, "Low": c * 0.985, "Close": c}, index=idx)
 
 
 # Einzelfunktionen
@@ -200,7 +201,7 @@ print("OK Mikrostruktur", {x: round(y, 4) for x, y in k.items() if isinstance(y,
 appmod.yf.Ticker = FakeTicker
 c = appmod.app.test_client()
 j = c.get("/api/chart/test?r=max").get_json()
-assert len(j["pts"]) == 500 and not j["intraday"] and j["pts"][0]["t"] < j["pts"][-1]["t"], j
+assert len(j["pts"]) == 500 and not j["intraday"] and all(p["l"] <= min(p["o"], p["c"]) <= max(p["o"], p["c"]) <= p["h"] for p in j["pts"]) and j["pts"][0]["t"] < j["pts"][-1]["t"], j
 assert c.get("/api/chart/test?r=10s").status_code == 400
 FakeTicker.history_metadata = {"regularMarketPrice": 101.25, "regularMarketTime": 1765900000}
 j = c.get("/api/chart/test?r=live").get_json()
