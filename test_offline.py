@@ -90,6 +90,15 @@ assert by_title["Regulator opens probe into <script>Testfirma</script>"]["summar
 assert len(A.short_summary("wort " * 100)) <= 182
 assert d["facts"]["pe"] == 18 and d["facts"]["summary"] is None
 assert len(d["quarters"]) == 5 and len(d["chart"]) == 500
+E = d["entry"]  # Einstieg: Zone, Stop unter Einstieg, Ziel 2:1
+assert E["status"] and E["zone_lo"] <= E["zone_hi"] and len(E["checks"]) == 5, E
+assert E["entry"] is None or (E["stop"] < E["entry"] < E["target"] and abs((E["target"] - E["entry"]) - 2 * (E["entry"] - E["stop"])) < 1e-6)
+import numpy as np, pandas as pd
+up = pd.Series(np.linspace(50, 100, 300)); hh = pd.DataFrame({"High": up * 1.01, "Low": up * 0.99, "Close": up})
+assert A.entry_timing(hh, "KAUFEN")["status"] == "AUF RÜCKSETZER WARTEN"  # stur steigend -> RSI 100, heiß gelaufen
+assert A.entry_timing(hh, "KAUFEN", 3)["status"] == "WARTEN"
+assert A.entry_timing(hh[::-1].reset_index(drop=True), "KAUFEN")["status"] == "NICHT EINSTEIGEN"  # Abwärtstrend
+assert A.entry_timing(hh[:30], "KAUFEN") is None
 # Zusatzquellen: Google-Dublette entfernt, neueste News zuerst, Abgleich mit SEC und Finnhub
 titles = [n["title"] for n in d["news"]]
 assert len(titles) == 4 and titles[0] == "Testfirma shares plunge on fraud probe" and titles.count("Testfirma beats estimates, raises guidance") == 1, titles

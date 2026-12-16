@@ -155,6 +155,7 @@ def _analyze_symbol(symbol):
     scores = {k: A.block_score(v) for k, v in blocks.items()}
     total, signal, reason = A.verdict(scores)
 
+    dates = A.dividend_dates(info, cal, dt.date.today())
     chart = []
     if hist is not None and not hist.empty:
         chart = [{"d": str(d)[:10], "c": float(c)} for d, c in hist["Close"].dropna().items()]
@@ -171,7 +172,7 @@ def _analyze_symbol(symbol):
         "total": total, "signal": signal, "reason": reason,
         "scores": scores, "blocks": blocks,
         "quarters": q_table, "news": news, "chart": chart, "checks": checks, "sources": quellen,
-        "dates": A.dividend_dates(info, cal, dt.date.today()),
+        "dates": dates, "entry": A.entry_timing(hist, signal, dates["days_to_earnings"]),
         "facts": {k: info.get(v) for k, v in FACTS.items()},
         "ratios": {"pe": info.get("trailingPE"), "fpe": info.get("forwardPE"), "ev_ebitda": info.get("enterpriseToEbitda"),
                    "pb": info.get("priceToBook"), "sector_pe": A.SECTOR_PE.get(info.get("sector"))},
