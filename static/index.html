@@ -12,8 +12,12 @@
   .top input { flex:1; background:#000; color:var(--amber); border:0; font:inherit; font-size:15px; padding:4px 8px; text-transform:uppercase; }
   .top input:focus { outline:1px solid #fff; }
   .keys { display:flex; gap:2px; background:#111; padding:3px 10px; color:var(--dim); font-size:11px; }
-  .keys b { background:#c81e1e; color:#fff; padding:0 5px; margin-right:4px; }
-  .keys span { margin-right:14px; }
+  .keys { align-items:center; flex-wrap:wrap; }
+  .keys b { background:#c81e1e; color:#fff; padding:0 5px; margin-right:6px; font-size:10px; }
+  .keys button { background:#1a1a1a; color:var(--text); border:1px solid var(--line); border-bottom:2px solid transparent; font:inherit; font-size:12px; padding:5px 12px; cursor:pointer; }
+  .keys button:hover { background:#2a2a2a; color:var(--amber); }
+  .keys button.on { color:var(--amber); border-bottom-color:var(--amber); background:#221a0a; }
+  .keys span { margin-left:12px; }
   .wrap { display:grid; grid-template-columns:200px 1fr; gap:4px; padding:4px; }
   .panel { background:var(--panel); border:1px solid var(--line); }
   .panel h2 { margin:0; background:var(--hdr); color:var(--amber); font-size:12px; padding:3px 6px; letter-spacing:0; border-bottom:1px solid var(--line); display:flex; justify-content:space-between; }
@@ -76,12 +80,15 @@
 <div class="top">
   <span class="home-btn" onclick="home()" title="Zur Startseite (Esc)">CLAUSBURG</span>
   <input id="cmd" placeholder="TICKER EINGEBEN, Z.B. AAPL  SAP.DE  MSFT  →  ENTER = GO" autofocus>
-  <span class="home-btn" onclick="quantView()" title="Quant-Mikrostruktur in 3D (F6)">QUANT 3D</span>
-  <span class="home-btn" onclick="paperView()" title="Paper-Trading (F4)">PAPER-TRADING</span>
   <span id="clock"></span>
 </div>
 <div class="keys">
-  <span><b>ENTER</b>Analyse</span><span><b>F2</b>Zur Watchlist</span><span><b>F5</b>Neu laden</span><span><b>ESC</b>Startseite</span><span><b>F4</b>Paper-Trading</span><span><b>F6</b>Quant 3D</span>
+  <button id="nav-home" onclick="home()"><b>ESC</b>STARTSEITE</button>
+  <button id="nav-an" onclick="load(current?.symbol || $('#cmd').value)"><b>ENTER</b>ANALYSE</button>
+  <button id="nav-quant" onclick="quantView()"><b>F6</b>QUANT 3D</button>
+  <button id="nav-paper" onclick="paperView()"><b>F4</b>PAPER-TRADING</button>
+  <button onclick="addWL()"><b>F2</b>+ WATCHLIST</button>
+  <button onclick="refresh()"><b>F5</b>NEU LADEN</button>
   <span>Deutsche Aktien: Endung .DE (z.B. SAP.DE, ALV.DE)</span>
 </div>
 <div class="wrap">
@@ -180,7 +187,7 @@ async function home(fresh) {
 
 async function load(sym, fresh) {
   sym = sym.trim().toUpperCase();
-  if (!sym) return;
+  if (!sym) { $("#cmd").focus(); $("#cmd").placeholder = "ERST HIER EINEN TICKER EINGEBEN, Z.B. AAPL ODER SAP.DE"; return; }
   current = { symbol: sym }; setRedraw(() => {});
   $("#out").innerHTML = `<div id="msg">LADE ${sym} …</div>`;
   const r = await fetch("/api/analyze/" + encodeURIComponent(sym) + (fresh ? "?fresh=1" : ""));
@@ -408,7 +415,12 @@ async function runBt(sym) {
 }
 
 let redraw = () => {};
-function setRedraw(f) { redraw = f; f(); }
+function setRedraw(f) { redraw = f; f(); markNav(); }
+function markNav() {  // aktiven Reiter in der Leiste oben hervorheben
+  const on = current?.home ? "home" : current?.paper ? "paper" : current?.quant ? "quant" : current?.symbol ? "an" : "";
+  document.querySelectorAll(".keys button").forEach(b => b.classList.toggle("on", b.id === "nav-" + on));
+}
+function refresh() { current?.paper ? paperView() : current?.quant ? quantView(current.symbol) : current?.symbol ? load(current.symbol, true) : home(true); }
 function drawLines(id, labels, series, candles) {
   const c = $("#" + id); if (!c) return;
   const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
@@ -443,7 +455,7 @@ const usd = v => v == null ? '<span class="dim">n/a</span>' : (v < 0 ? "−" : "
 const pct = v => v == null ? '<span class="dim">n/a</span>' : `<span class="${v >= 0 ? "up" : "down"}">${v >= 0 ? "+" : ""}${(v * 100).toFixed(2)}%</span>`;
 const dt = t => t ? new Date(t * 1000).toLocaleString("de-DE", { dateStyle: "short", timeStyle: "short" }) : "noch nie";
 async function paperView(action) {
-  const run = current = { paper: true };
+  const run = current = { paper: true }; markNav();
   if (action) $("#out").innerHTML = `<div id="msg">${action === "run" ? "HANDLE … bewerte alle Aktien, das kann 1–2 Minuten dauern" : "SETZE ZURÜCK …"}</div>`;
   let d;
   try {
@@ -814,7 +826,7 @@ document.addEventListener("keydown", e => {
   if (e.key === "F2") { e.preventDefault(); addWL(); }
   if (e.key === "F4") { e.preventDefault(); paperView(); }
   if (e.key === "F6") { e.preventDefault(); quantView(); }
-  if (e.key === "F5") { e.preventDefault(); current?.paper ? paperView() : current?.quant ? quantView(current.symbol) : current?.symbol ? load(current.symbol, true) : home(true); }
+  if (e.key === "F5") { e.preventDefault(); refresh(); }
   if (e.key === "Escape") home();
 });
 setInterval(() => $("#clock").textContent = new Date().toLocaleString("de-DE"), 1000);
