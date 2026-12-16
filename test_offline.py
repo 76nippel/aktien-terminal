@@ -4,6 +4,9 @@ import pandas as pd
 
 import analysis as A
 import app as appmod
+import paper as P
+
+appmod.app.testing = True  # kein Hintergrund-Trading im Test
 
 Q = pd.to_datetime(["2026-09-30", "2026-06-30", "2026-03-31", "2025-12-31", "2025-09-30"])
 Y = pd.to_datetime(["2025-12-31", "2024-12-31"])
@@ -77,3 +80,39 @@ assert c.get("/", auth=("x", "falsch")).status_code == 401
 assert c.get("/", auth=("egal", "geheim")).status_code == 200
 appmod.PASSWORT = None
 print("OK Passwortschutz")
+
+# Paper-Trading: Kauf nach Score, Positionsgröße nach Risiko, Hebel-Grenze, Stop-Loss, Kursziel, Trailing
+DAY = 86400
+q = lambda price, sig="KAUFEN", total=80, sp=0.05: {"price": price, "signal": sig, "total": total, "name": "X", "trend_ok": True, "stop_pct": sp}
+s = P.new_state(0)
+quotes = {f"S{i}": q(100, total=70 + i) for i in range(8)}
+quotes["BAD"] = q(100, "BEOBACHTEN", 99)
+P.step(s, quotes, now=DAY)
+assert set(s["positions"]) == {"S7", "S6", "S5", "S4", "S3"}, s["positions"].keys()  # nur die 5 besten KAUFEN
+p0 = s["positions"]["S7"]
+assert abs(p0["qty"] * 100 - 1000 * P.RISK / 0.05) < 1e-6  # 1,5% Risiko / 5% Stop = 300 $
+assert abs(p0["stop"] - 95) < 1e-9 and abs(p0["target"] - 110) < 1e-9
+assert P.summary(s)["leverage"] <= P.MAX_LEV + 1e-9 and s["cash"] < 0  # mit Hebel gekauft
+# S7 faellt auf Stop, S6 erreicht Ziel, S5 steigt +6% -> Trailing-Stop zieht nach, S4 Signal weg
+quotes.update(S7=q(94), S6=q(111), S5=q(106), S4=q(100, "NICHT KAUFEN"))
+P.step(s, quotes, now=2 * DAY)
+why = {t["symbol"]: t["why"] for t in s["trades"]}
+assert why == {"S7": "STOP-LOSS", "S6": "KURSZIEL", "S4": "SIGNAL NICHT KAUFEN"}, why
+assert abs(s["positions"]["S5"]["stop"] - 101) < 1e-9  # 106 - 5 Risiko
+assert "S7" not in s["positions"] and "S2" in s["positions"]  # Cooldown, Nachkauf aus der Liste
+assert abs(P.equity(s) - s["curve"][-1]["eq"]) < 1e-9 and s["trades"][0]["pnl"] < 0
+P.step(s, quotes, now=40 * DAY)
+assert {t["why"] for t in s["trades"]} >= {"HALTEDAUER"}
+# Drawdown-Bremse: Konto weit unter Höchststand -> nichts Neues kaufen
+s2 = P.new_state(0); s2["peak"] = 2000
+P.step(s2, {"A": q(50)}, now=DAY)
+assert not s2["positions"]
+assert P.STOP_MIN <= P.stop_pct([100, 101, 99, 100]) <= P.STOP_MAX
+assert P.quote_from_analysis({"price": 10, "signal": "KAUFEN", "chart": [{"c": 9}] * 60}, 1.1)["trend_ok"]
+# API: Konto lesen, zuruecksetzen (Datei in Temp-Ordner)
+import tempfile, pathlib
+appmod.PAPER_FILE = pathlib.Path(tempfile.mkdtemp()) / "konto.json"
+c = appmod.app.test_client()
+assert c.get("/api/paper").get_json()["equity"] == 1000
+assert c.post("/api/paper/reset").get_json()["cash"] == 1000
+print("OK Paper-Trading")

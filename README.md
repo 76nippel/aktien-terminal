@@ -17,6 +17,18 @@ Beim Öffnen zeigt das Terminal drei Tabellen: links **KAUFEN**, Mitte **BEOBACH
 Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist.
 Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ führt zurück. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
 
+## Paper-Trading (Spielgeld)
+Oben rechts auf **PAPER-TRADING** klicken oder `F4` drücken. Das Terminal handelt dort automatisch mit 1000 $ Spielgeld (Swingtrading, Tage bis Wochen):
+
+- **Kauf:** die bestbewerteten Aktien mit Signal KAUFEN aus `startseite.txt`, nur im Aufwärtstrend (Kurs über 50-Tage-Schnitt), höchstens 5 gleichzeitig.
+- **Risiko:** jede Position ist so groß, dass beim Stop-Loss höchstens 1,5 % vom Konto verloren gehen. Stop 4–12 % unter Einstieg je nach Schwankung, zieht im Gewinn nach.
+- **Hebel:** alle Positionen zusammen höchstens 2x Kontowert; geliehenes Geld kostet 6 % Zinsen p.a.
+- **Verkauf:** Stop-Loss, Kursziel (2x Stop-Abstand), Signal NICHT KAUFEN oder nach 30 Tagen.
+- **Bremse:** fällt das Konto unter 80 % vom Höchststand, kauft es nichts Neues.
+
+Gehandelt wird etwa jede Stunde, solange das Terminal läuft (am PC: solange das schwarze Fenster offen ist). **JETZT HANDELN** startet sofort einen Durchlauf, **ZURÜCKSETZEN** fängt wieder mit 1000 $ an.
+Der Kontostand liegt in `paper_konto.json` im Programmordner. Online bei Render geht er bei jedem Update und Neustart verloren, und der Server handelt nur, solange er wach ist. Regeln ändern: Zahlen oben in `paper.py`.
+
 ## Vom iPad öffnen
 1. `start.bat` am PC starten. Im schwarzen Fenster steht eine Zeile `Am iPad: http://192.168.…:5000`.
 2. Beim ersten Mal fragt die Windows-Firewall, ob Python im Netzwerk kommunizieren darf: nur **Private Netzwerke** anhaken, **nicht** Öffentliche, dann „Zugriff zulassen“.
