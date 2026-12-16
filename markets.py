@@ -169,3 +169,31 @@ def market_state(closes):
         rv = [realized_vol(c[:i]) for i in range(len(c) - 251, len(c) + 1) if i > 21]
         out[k] = {"name": name, "rv": rv[-1], "rv_pct": float((np.array(rv) < rv[-1]).mean()), **regime_path(c)}
     return out
+
+
+# ---------- Reiter FOREX, KRYPTO, ROHSTOFFE: Listen wie startseite.txt, nur fest im Code ----------
+ASSETS = {
+    "forex": [("HAUPTWÄHRUNGEN", [("EURUSD=X", "EUR/USD"), ("GBPUSD=X", "GBP/USD"), ("USDJPY=X", "USD/JPY"), ("USDCHF=X", "USD/CHF"),
+                                  ("AUDUSD=X", "AUD/USD"), ("USDCAD=X", "USD/CAD"), ("NZDUSD=X", "NZD/USD")]),
+              ("EURO-KREUZE", [("EURGBP=X", "EUR/GBP"), ("EURJPY=X", "EUR/JPY"), ("EURCHF=X", "EUR/CHF"), ("EURAUD=X", "EUR/AUD")]),
+              ("SCHWELLENLÄNDER", [("USDCNY=X", "USD/CNY"), ("USDTRY=X", "USD/TRY"), ("USDMXN=X", "USD/MXN"), ("USDINR=X", "USD/INR")])],
+    "krypto": [("GROSSE COINS", [("BTC-USD", "Bitcoin"), ("ETH-USD", "Ethereum"), ("SOL-USD", "Solana"), ("XRP-USD", "XRP"), ("BNB-USD", "BNB")]),
+               ("ALTCOINS", [("ADA-USD", "Cardano"), ("DOGE-USD", "Dogecoin"), ("AVAX-USD", "Avalanche"), ("DOT-USD", "Polkadot"),
+                             ("LINK-USD", "Chainlink"), ("LTC-USD", "Litecoin"), ("TRX-USD", "Tron")])],
+    "rohstoffe": [("EDELMETALLE", [("GC=F", "Gold"), ("SI=F", "Silber"), ("PL=F", "Platin"), ("PA=F", "Palladium"), ("HG=F", "Kupfer")]),
+                  ("ENERGIE", [("CL=F", "Öl WTI"), ("BZ=F", "Öl Brent"), ("NG=F", "Erdgas"), ("RB=F", "Benzin")]),
+                  ("AGRAR", [("ZW=F", "Weizen"), ("ZC=F", "Mais"), ("ZS=F", "Sojabohnen"), ("KC=F", "Kaffee"), ("CC=F", "Kakao"), ("SB=F", "Zucker")])],
+}
+ASSET_NAMES = {s: n for groups in ASSETS.values() for _, items in groups for s, n in items}
+
+
+def kind_of(symbol):
+    """aktie, forex, krypto oder rohstoff, an der Yahoo-Endung erkannt."""
+    s = symbol.upper()
+    return "forex" if s.endswith("=X") else "rohstoff" if s.endswith("=F") else \
+        "krypto" if s.endswith(("-USD", "-EUR")) else "aktie"
+
+
+def asset_list(kind):
+    groups = ASSETS[kind]
+    return {"symbols": [s for _, items in groups for s, _ in items], "groups": {s: g for g, items in groups for s, _ in items}}

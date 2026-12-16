@@ -42,7 +42,8 @@ def finnhub_key():
 def news_query(name, symbol):
     base = re.sub(r"[,.]|\b(Inc|Corp|Corporation|Co|AG|SE|plc|Ltd|N\.?V|S\.?A|Holdings?|Group|KGaA|& Co)\b", " ", name or "")
     base = " ".join(base.split()) or symbol.split(".")[0]
-    return f'"{base}" stock when:14d'
+    stock = "" if "=" in symbol or symbol.upper().endswith(("-USD", "-EUR")) else " stock"  # Devisen, Rohstoffe, Krypto
+    return f'"{base}"{stock} when:14d'
 
 
 def parse_google_news(xml_text, limit=15):
@@ -149,7 +150,7 @@ def gather(symbol, info, q_inc):
     key = finnhub_key()
     jobs = {"Google News": lambda: google_news(info.get("shortName") or info.get("longName"), symbol),
             "SEC EDGAR": lambda: sec_facts(symbol)}
-    if key:
+    if key and "=" not in symbol and not symbol.upper().endswith(("-USD", "-EUR")):  # Finnhub-Kurse nur für Aktien
         jobs["Finnhub"] = lambda: finnhub(symbol, key)
     with ThreadPoolExecutor(len(jobs)) as ex:
         futs = {k: ex.submit(f) for k, f in jobs.items()}

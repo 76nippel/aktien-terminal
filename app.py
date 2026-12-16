@@ -102,6 +102,8 @@ def overview():
     """Startseite: Ticker aus startseite.txt plus Watchlist (?extra=A,B). Bewertet wird im Browser Aktie für Aktie."""
     if request.args.get("fresh"):
         _cache.clear()
+    if request.args.get("list") in MK.ASSETS:  # Reiter FOREX, KRYPTO, ROHSTOFFE
+        return jsonify(MK.asset_list(request.args["list"]))
     lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
     syms = [l.split("#")[0].strip().upper() for l in lines] + request.args.get("extra", "").upper().split(",")
     return jsonify({"symbols": list(dict.fromkeys(s for s in syms if s))})  # Duplikate/Leerzeilen raus
@@ -134,11 +136,18 @@ def _analyze_symbol(symbol):
         except Exception:
             return None
 
-    q_inc, q_bal, q_cf = safe(lambda: t.quarterly_income_stmt), safe(lambda: t.quarterly_balance_sheet), safe(lambda: t.quarterly_cashflow)
-    inc, bal, cf = safe(lambda: t.income_stmt), safe(lambda: t.balance_sheet), safe(lambda: t.cashflow)
+    kind = MK.kind_of(symbol)
+    if kind != "aktie":  # Devisen, Krypto, Rohstoffe: keine Bilanzen, Bewertung nur aus Kurs, Quant und News
+        info["shortName"] = MK.ASSET_NAMES.get(symbol) or (info.get("shortName") or symbol).replace(" USD", "")
+        info["longName"] = info["shortName"]
+        fin = lambda fn: None
+    else:
+        fin = safe
+    q_inc, q_bal, q_cf = fin(lambda: t.quarterly_income_stmt), fin(lambda: t.quarterly_balance_sheet), fin(lambda: t.quarterly_cashflow)
+    inc, bal, cf = fin(lambda: t.income_stmt), fin(lambda: t.balance_sheet), fin(lambda: t.cashflow)
     hist = safe(lambda: t.history(period="2y", auto_adjust=True))
     news = A.parse_news(safe(lambda: t.news))
-    cal = safe(lambda: t.calendar)
+    cal = fin(lambda: t.calendar)
     extra_news, rec, checks, quellen = sources.gather(symbol, info, q_inc)  # füllt Yahoo-Lücken in info
     news = sources.merge_news(news, extra_news)
     if rec is None and info.get("recommendationMean"):
@@ -148,8 +157,8 @@ def _analyze_symbol(symbol):
 
     q_metrics, q_table = A.quarterly(q_inc, q_bal, q_cf)
     blocks = {
-        "quartal": q_metrics,
-        "bewertung": A.valuation(info, inc, cf) + ([rec] if rec else []),
+        "quartal": q_metrics if kind == "aktie" else [],
+        "bewertung": A.valuation(info, inc, cf) + ([rec] if rec else []) if kind == "aktie" else [],
         "quant": A.quant(info, hist, inc, bal, cf),
         "news": A.news_block(news),
     }
@@ -162,7 +171,7 @@ def _analyze_symbol(symbol):
         chart = [{"d": str(d)[:10], "c": float(c)} for d, c in hist["Close"].dropna().items()]
 
     return clean({
-        "symbol": symbol,
+        "symbol": symbol, "kind": kind,
         "name": info.get("longName") or info.get("shortName"),
         "sector": info.get("sector"), "industry": info.get("industry"),
         "currency": info.get("currency"), "exchange": info.get("exchange"),
