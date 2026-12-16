@@ -37,6 +37,7 @@
   .wl div:hover { background:#1a1a1a; }
   .wl .x { color:var(--dim); margin-left:6px; }
   .news a { color:var(--text); text-decoration:none; } .news a:hover { color:var(--amber); }
+  .news b { font-size:15px; }
   .news div { padding:3px 0; border-bottom:1px solid #161616; }
   canvas { width:100%; height:220px; display:block; }
   .note { color:var(--dim); font-size:11px; }
@@ -155,8 +156,13 @@ function render(d) {
   const scores = Object.keys(BLOCK_NAMES).map(k => [k, d.scores[k]]).map(([k, v]) =>
     `<tr><td>${BLOCK_NAMES[k]}</td><td>${v === null ? '<span class="dim">n/a</span>' : v}</td><td>${bar(v === null ? null : v/100)}</td></tr>`).join("");
   const q = d.quarters.map(r => `<tr><td>${r.date}</td><td>${big(r.revenue)}</td><td>${big(r.gross_profit)}</td><td>${big(r.net_income)}</td><td>${r.eps === null ? "n/a" : r.eps.toFixed(2)}</td><td>${fmt(r.net_margin, "pct")}</td></tr>`).join("");
-  const news = d.news.map(n => `<div><span class="${n.sentiment > 0 ? "up" : n.sentiment < 0 ? "down" : "dim"}">${n.sentiment > 0 ? "▲" : n.sentiment < 0 ? "▼" : "■"}</span>
-     <span class="dim">${esc(n.date)} ${esc(n.source)}</span><br><a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.title)}</a></div>`).join("") || '<span class="dim">Keine News</span>';
+  const sign = v => v > 0 ? '<b class="up">+</b>' : v < 0 ? '<b class="down">−</b>' : '<b class="dim">○</b>';
+  const nPos = d.news.filter(n => n.sentiment > 0).length, nNeg = d.news.filter(n => n.sentiment < 0).length;
+  const newsHead = d.news.length ? `<div class="amber">Zusammenfassung: ${nPos} positiv, ${nNeg} negativ, ${d.news.length - nPos - nNeg} neutral → insgesamt ${
+    nPos > nNeg ? "eher positiv" : nNeg > nPos ? "eher negativ" : "neutral"} ${sign(nPos - nNeg)}</div>` : "";
+  const news = newsHead + (d.news.map(n => `<div><span class="dim">${esc(n.date)} ${esc(n.source)}</span><br>
+     <a href="${esc(n.url || "#")}" target="_blank" rel="noopener">${esc(n.title)}</a>
+     ${n.summary ? `<br><span class="dim">${esc(n.summary)}</span>` : ""} ${sign(n.sentiment)}</div>`).join("") || '<span class="dim">Keine News</span>');
 
   $("#out").innerHTML = `
   <div class="main">
@@ -180,7 +186,7 @@ function render(d) {
 
     <div class="panel span2"><h2>QUARTALE</h2><div class="body"><table>
       <tr><th>Stichtag</th><th>Umsatz</th><th>Bruttogewinn</th><th>Nettogewinn</th><th>EPS</th><th>Marge</th></tr>${q}</table></div></div>
-    <div class="panel span2"><h2>NEWS <span class="dim">▲ positiv ▼ negativ</span></h2><div class="body news">${news}</div></div>
+    <div class="panel span2"><h2>NEWS <span class="dim"><b class="up">+</b> positiv <b class="down">−</b> negativ ○ neutral</span></h2><div class="body news">${news}</div></div>
     <div class="panel span4"><div class="body note">Keine Anlageberatung. Das Signal ist eine regelbasierte Auswertung öffentlicher Yahoo-Finance-Daten und kann fehlerhaft oder veraltet sein.</div></div>
   </div>`;
   drawChart(d.chart);
