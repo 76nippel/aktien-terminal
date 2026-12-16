@@ -7,16 +7,19 @@ import os
 import socket
 import time
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 import webbrowser
 from pathlib import Path
 from threading import Lock, Thread, Timer
 
+import pandas as pd
 import yfinance as yf
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import analysis as A
 import backtest
 import microstructure
+import quantgraphs as QG
 import paper
 import sources
 
@@ -278,6 +281,61 @@ def micro_route(symbol):
     d = clean({**d, "symbol": symbol})
     _micro[symbol] = (time.time(), d)
     return jsonify(d)
+
+
+_qg = {}
+
+
+def qg_cached(key, fn):
+    """Quant-Grafiken 1 Stunde merken; Fehler als JSON statt Server-Fehlerseite."""
+    hit = _qg.get(key)
+    if hit and time.time() - hit[0] < CACHE_SEC:
+        return jsonify(hit[1])
+    try:
+        d = fn()
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"{key[1]}: {e}"}), 500
+    d = clean(d)
+    if "error" not in d:
+        _qg[key] = (time.time(), d)
+    return jsonify(d), 404 if "error" in d else 200
+
+
+@app.get("/api/volsurface/<symbol>")
+def volsurface_route(symbol):
+    def run():
+        t = yf.Ticker(symbol.upper())
+        spot = float(t.history(period="5d")["Close"].dropna().iloc[-1])
+        today, chains = dt.date.today(), []
+        for exp in list(t.options or [])[:10]:  # die nächsten 10 Verfallstermine
+            ch = t.option_chain(exp)
+            chains.append(((dt.date.fromisoformat(exp) - today).days, ch.calls, ch.puts))
+        return QG.vol_surface(spot, chains)
+    return qg_cached(("vol", symbol.upper()), run)
+
+
+@app.get("/api/montecarlo/<symbol>")
+def montecarlo_route(symbol):
+    return qg_cached(("mc", symbol.upper()), lambda: QG.monte_carlo(
+        yf.Ticker(symbol.upper()).history(period="1y", auto_adjust=True)["Close"].dropna().to_numpy()))
+
+
+@app.get("/api/corrnet/<symbol>")
+def corrnet_route(symbol):
+    """Netz aus der Aktie, der Startseiten-Liste und der Watchlist (?extra=A,B)."""
+    symbol = symbol.upper()
+    lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
+    syms = [l.split("#")[0].strip().upper() for l in lines] + request.args.get("extra", "").upper().split(",")
+    syms = list(dict.fromkeys([symbol] + [s for s in syms if s]))[:40]
+
+    def run():
+        with ThreadPoolExecutor(8) as ex:  # 30+ Aktien nacheinander laden dauert zu lange
+            hist = ex.map(lambda s: yf.Ticker(s).history(period="1y", auto_adjust=True)["Close"], syms)
+            closes = pd.DataFrame(dict(zip(syms, hist)))
+        closes.index = closes.index.date  # deutsche und US-Börse haben andere Zeitzonen
+        return QG.corr_net(closes.groupby(level=0).last(), symbol)
+    return qg_cached(("corr", symbol + "|" + ",".join(sorted(syms))), run)
 
 
 def fx_usd(cur):

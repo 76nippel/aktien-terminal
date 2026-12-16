@@ -20,6 +20,11 @@ Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ f
 ## In der Analyse einer Aktie
 Aufbau wie ein Profi-Terminal: oben Kursleiste mit Volumen, Tageshoch/-tief und Signal, darunter Reiter **ÜBERSICHT · ANALYSE · FINANZEN · VERGLEICH · NEWS · DATENQUELLEN · BACKTEST**.
 Die Übersicht zeigt links Kacheln (Heute, Bewertung, Aktien), in der Mitte den Kurs-Chart und rechts Signal, Analysten-Kursziele, 52 Wochen, Profitabilität und Wachstum, darunter das Firmenprofil.
+Unter dem Chart stehen drei Quant-Grafiken (Rechnung in `quantgraphs.py`):
+- **Volatilitäts-Oberfläche 3D:** implizite Volatilität aus Optionspreisen je Laufzeit und Strike, dazu Skew (wie teuer Crash-Absicherung ist). Optionen gibt es bei Yahoo meist nur für US-Aktien.
+- **Monte-Carlo 6 Monate:** 2000 simulierte Kurspfade mit Rendite und Schwankung des letzten Jahres, Fächer mit 25–75 % und 5–95 %, Wahrscheinlichkeit für einen höheren Kurs und Value at Risk.
+- **Korrelations-Netz 3D:** die Aktie zwischen den Startseiten- und Watchlist-Aktien; je ähnlicher die Tagesrenditen, desto näher die Kugeln. Der erste Aufruf lädt ein Jahr Kurse von ~30 Aktien und dauert etwas.
+
 Rechts daneben läuft immer das **3D-Mikrostruktur-Modell** der Aktie (⛶ öffnet es groß). Auf schmalen Bildschirmen wie dem iPad im Hochformat rutscht es unter die Analyse.
 
 - **Kurs-Chart** der letzten 2 Jahre mit 50- und 200-Tage-Linie.
