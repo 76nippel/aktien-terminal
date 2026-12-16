@@ -3,6 +3,7 @@
 Alle Funktionen hier sind rein (keine Netzwerkzugriffe), damit sie testbar sind.
 Eingaben sind pandas-DataFrames im Format von yfinance (Zeilen = Posten, Spalten = Stichtage, neueste zuerst).
 """
+import datetime as dt
 import math
 import re
 import numpy as np
@@ -115,7 +116,22 @@ def dcf_value(fcf, shares, growth_rate, discount=0.09, terminal=0.025, years=10)
     return pv / shares
 
 
+# Typisches KGV je Yahoo-Sektor, damit das KGV gegen die Branche statt absolut bewertet wird.
+# shortcut: feste Richtwerte (grob, große US/EU-Werte 2025/26), bei Bedarf hier anpassen
+SECTOR_PE = {"Technology": 32, "Communication Services": 22, "Consumer Cyclical": 24, "Consumer Defensive": 22,
+             "Healthcare": 22, "Financial Services": 15, "Industrials": 24, "Energy": 13, "Basic Materials": 18,
+             "Utilities": 18, "Real Estate": 30}
+
+
+def pe_score(pe, sector_pe, bad, good):
+    """KGV-Punkte: relativ zur Branche (0,7x Branche = voll, 1,6x = null), ohne Branche absolut."""
+    if not pe or pe <= 0:
+        return None
+    return scale(pe / sector_pe, 1.6, 0.7) if sector_pe else scale(pe, bad, good)
+
+
 def valuation(info, inc, cf):
+    sector_pe = SECTOR_PE.get(info.get("sector"))
     price = info.get("currentPrice") or info.get("regularMarketPrice")
     pe, fpe = info.get("trailingPE"), info.get("forwardPE")
     peg = info.get("trailingPegRatio") or info.get("pegRatio")
@@ -133,8 +149,10 @@ def valuation(info, inc, cf):
     upside = growth(target, price) if target and price else None
 
     m = [
-        metric("KGV (trailing)", pe, scale(pe, 40, 12) if pe and pe > 0 else (0.0 if pe else None), "num"),
-        metric("KGV (forward)", fpe, scale(fpe, 35, 10) if fpe and fpe > 0 else None, "num"),
+        metric("KGV (trailing)", pe, pe_score(pe, sector_pe, 40, 12) if pe and pe > 0 else (0.0 if pe else None), "num",
+               f"bewertet gegen Branchen-KGV ~{sector_pe}" if sector_pe else "Branche unbekannt: absolut bewertet"),
+        metric("KGV (forward)", fpe, pe_score(fpe, sector_pe and sector_pe * 0.85, 35, 10), "num"),  # Forward-KGV liegt meist ~15% tiefer
+        metric("KGV / Branchen-KGV", ratio(pe, sector_pe) if pe and pe > 0 else None, None, "num", "1,0 = Branchenschnitt, darunter günstiger"),
         metric("PEG", peg, scale(peg, 2.5, 0.8) if peg and peg > 0 else None, "num"),
         metric("KBV", pb, scale(pb, 8, 1.5) if pb and pb > 0 else None, "num"),
         metric("EV/EBITDA", ev_ebitda, scale(ev_ebitda, 25, 8) if ev_ebitda and ev_ebitda > 0 else None, "num"),
@@ -146,6 +164,22 @@ def valuation(info, inc, cf):
         metric("Analysten-Kursziel Upside", upside, scale(upside, -0.05, 0.25), "pct"),
     ]
     return m
+
+
+def dividend_dates(info, cal, today):
+    """Dividende und nächste Termine. cal = yfinance Ticker.calendar (dict mit date-Werten), today = datetime.date."""
+    cal = cal if isinstance(cal, dict) else {}
+    price = info.get("currentPrice") or info.get("regularMarketPrice")
+    rate = info.get("dividendRate") or info.get("trailingAnnualDividendRate")
+    as_date = lambda ts: dt.datetime.fromtimestamp(ts).date() if isinstance(ts, (int, float)) else ts
+    earn = sorted(d for d in cal.get("Earnings Date") or [] if d >= today)
+    if not earn and info.get("earningsTimestamp") and as_date(info["earningsTimestamp"]) >= today:
+        earn = [as_date(info["earningsTimestamp"])]
+    ex = cal.get("Ex-Dividend Date") or as_date(info.get("exDividendDate"))
+    return {"div_rate": rate, "div_yield": ratio(rate, price), "payout": info.get("payoutRatio"),
+            "ex_div": str(ex) if ex else None, "div_date": str(cal["Dividend Date"]) if cal.get("Dividend Date") else None,
+            "next_earnings": str(earn[0]) if earn else None, "days_to_earnings": (earn[0] - today).days if earn else None,
+            "eps_estimate": cal.get("Earnings Average")}
 
 
 # ---------- 3) Quant ----------

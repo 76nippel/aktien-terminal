@@ -3,6 +3,7 @@ import numpy as np
 import pandas as pd
 
 import analysis as A
+import backtest
 import app as appmod
 import paper as P
 
@@ -17,7 +18,9 @@ class FakeTicker:
         self.info = {"currentPrice": 100.0, "longName": "Testfirma AG", "currency": "EUR", "marketCap": 50e9,
                      "sharesOutstanding": 5e8, "trailingPE": 18, "forwardPE": 15, "pegRatio": 1.2, "priceToBook": 3,
                      "enterpriseToEbitda": 11, "trailingEps": 5.5, "bookValue": 33, "earningsGrowth": 0.12,
-                     "targetMeanPrice": 120, "beta": 1.1, "regularMarketChangePercent": 0.8}
+                     "targetMeanPrice": 120, "beta": 1.1, "regularMarketChangePercent": 0.8,
+                     "sector": "Technology", "dividendRate": 2.0, "payoutRatio": 0.3}
+        self.calendar = {"Earnings Date": [__import__("datetime").date(2099, 1, 30)], "Ex-Dividend Date": __import__("datetime").date(2026, 5, 2)}
         self.quarterly_income_stmt = pd.DataFrame(
             {d: [r, r * 0.45, r * 0.15, e] for d, r, e in zip(Q, [12e9, 11.5e9, 11e9, 10.8e9, 10e9], [1.4, 1.3, 1.2, 1.2, 1.1])},
             index=["Total Revenue", "Gross Profit", "Net Income", "Diluted EPS"])
@@ -63,6 +66,23 @@ assert len(A.short_summary("wort " * 100)) <= 182
 assert len(d["quarters"]) == 5 and len(d["news"]) == 2 and len(d["chart"]) == 500
 print("OK", d["signal"], d["total"], d["scores"])
 
+# Dividende/Termine, Branchenvergleich
+import datetime
+assert abs(d["dates"]["div_yield"] - 0.02) < 1e-9 and d["dates"]["next_earnings"] == "2099-01-30" and d["dates"]["ex_div"] == "2026-05-02"
+assert A.dividend_dates({}, None, datetime.date.today())["next_earnings"] is None
+assert d["ratios"]["sector_pe"] == 32 and d["peers"][0]["symbol"] == "TEST" and d["peers"][0]["pe"] == 18
+kgv = {m["name"]: m for m in d["blocks"]["bewertung"]}
+assert abs(kgv["KGV / Branchen-KGV"]["value"] - 18 / 32) < 1e-9 and kgv["KGV (trailing)"]["score"] == 1.0  # 0,56x Branche -> volle Punkte
+assert A.pe_score(18, None, 40, 12) < 1 and A.pe_score(-5, 20, 40, 12) is None
+
+# Backtest über die API (Fake-Kurse, 500 Tage)
+b = appmod.app.test_client().get("/api/backtest/test").get_json()
+assert "error" not in b, b
+assert b["all"]["days"] == 500 - 252 - 20 and sum(x["days"] for x in b["signals"].values()) == b["all"]["days"]
+assert b["bench_name"] == "S&P 500" and "bench" in b and len(b["curve"]) > 50 and b["strategy"]["max_dd"] <= 0
+assert backtest.run(pd.Series([1.0] * 100, index=pd.bdate_range("2020-01-01", periods=100)), {})["error"]
+print("OK Backtest", {k: v["days"] for k, v in b["signals"].items()}, "Strategie", round(b["strategy"]["ret"], 3), "Halten", round(b["hold"]["ret"], 3))
+
 # Startseite: Tickerliste aus startseite.txt + Watchlist, ohne Duplikate
 o = appmod.app.test_client().get("/api/overview?extra=xyz,sap.de").get_json()
 assert len(o["symbols"]) >= 30 and o["symbols"].count("SAP.DE") == 1 and "XYZ" in o["symbols"], o
@@ -103,6 +123,10 @@ assert "S7" not in s["positions"] and "S2" in s["positions"]  # Cooldown, Nachka
 assert abs(P.equity(s) - s["curve"][-1]["eq"]) < 1e-9 and s["trades"][0]["pnl"] < 0
 P.step(s, quotes, now=40 * DAY)
 assert {t["why"] for t in s["trades"]} >= {"HALTEDAUER"}
+st = P.summary(s)["stats"]
+assert st["reasons"]["STOP-LOSS"] == 1 and st["profit_factor"] > 0 and st["worst"]["symbol"] == "S7" and st["max_dd"] <= 0
+bc = P.bench_curve([{"t": 10, "eq": 1}, {"t": 30, "eq": 1}], [(5, 100.0), (20, 110.0)])
+assert bc == [1000.0, 1100.0], bc
 # Drawdown-Bremse: Konto weit unter Höchststand -> nichts Neues kaufen
 s2 = P.new_state(0); s2["peak"] = 2000
 P.step(s2, {"A": q(50)}, now=DAY)
@@ -113,6 +137,7 @@ assert P.quote_from_analysis({"price": 10, "signal": "KAUFEN", "chart": [{"c": 9
 import tempfile, pathlib
 appmod.PAPER_FILE = pathlib.Path(tempfile.mkdtemp()) / "konto.json"
 c = appmod.app.test_client()
-assert c.get("/api/paper").get_json()["equity"] == 1000
+pg = c.get("/api/paper").get_json()
+assert pg["equity"] == 1000 and "bench" in pg and pg["stats"]["max_dd"] == 0
 assert c.post("/api/paper/reset").get_json()["cash"] == 1000
 print("OK Paper-Trading")

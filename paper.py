@@ -106,6 +106,41 @@ def step(s, quotes, now=None):
     return s
 
 
+def stats(s):
+    """Auswertung der abgeschlossenen Trades und der Kontokurve."""
+    t = s["trades"]
+    win = [x["pnl"] for x in t if x["pnl"] > 0]
+    loss = [x["pnl"] for x in t if x["pnl"] <= 0]
+    eq = [p["eq"] for p in s["curve"]] or [START]
+    peak, mdd = eq[0], 0.0
+    for v in eq:
+        peak = max(peak, v)
+        mdd = min(mdd, v / peak - 1)
+    reasons = {}
+    for x in t:
+        reasons[x["why"]] = reasons.get(x["why"], 0) + 1
+    return {"avg_win": sum(win) / len(win) if win else None, "avg_loss": sum(loss) / len(loss) if loss else None,
+            "profit_factor": sum(win) / -sum(loss) if loss and sum(loss) < 0 else None,
+            "best": max(t, key=lambda x: x["pnl_pct"]) if t else None, "worst": min(t, key=lambda x: x["pnl_pct"]) if t else None,
+            "avg_days": sum(x["closed"] - x["opened"] for x in t) / len(t) / DAY if t else None,
+            "max_dd": mdd, "reasons": reasons}
+
+
+def bench_curve(curve, closes):
+    """Index-Verlauf auf die Kontokurve legen: was wären 1000 $ im Index seit Start? closes: [(zeit, kurs)] aufsteigend."""
+    if not curve or not closes:
+        return []
+    def at(t):  # letzter Schlusskurs bis Zeitpunkt t
+        c = closes[0][1]
+        for ct, v in closes:
+            if ct > t:
+                break
+            c = v
+        return c
+    base = at(curve[0]["t"])
+    return [START * at(p["t"]) / base for p in curve]
+
+
 def summary(s):
     """Für die Oberfläche: Kennzahlen dazurechnen."""
     eq = equity(s)
@@ -113,6 +148,6 @@ def summary(s):
     wins = [t for t in s["trades"] if t["pnl"] > 0]
     return {**s, "equity": eq, "start": START, "pnl": eq - START, "pnl_pct": eq / START - 1,
             "exposure": exposure, "leverage": exposure / eq if eq > 0 else None,
-            "drawdown": eq / s["peak"] - 1, "winrate": len(wins) / len(s["trades"]) if s["trades"] else None,
+            "drawdown": eq / s["peak"] - 1, "stats": stats(s), "winrate": len(wins) / len(s["trades"]) if s["trades"] else None,
             "rules": {"risk": RISK, "max_pos": MAX_POS, "max_lev": MAX_LEV, "crv": CRV, "max_days": MAX_DAYS,
                       "stop_min": STOP_MIN, "stop_max": STOP_MAX, "fee": FEE, "margin_rate": MARGIN_RATE, "dd_stop": DD_STOP}}

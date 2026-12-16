@@ -17,6 +17,15 @@ Beim Öffnen zeigt das Terminal drei Tabellen: links **KAUFEN**, Mitte **BEOBACH
 Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist.
 Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ führt zurück. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
 
+## In der Analyse einer Aktie
+- **Kurs-Chart** der letzten 2 Jahre mit 50- und 200-Tage-Linie.
+- **Dividende & Termine:** Dividendenrendite, Ausschüttungsquote, Ex-Tag und das nächste Quartalszahlen-Datum (orange, wenn es in 14 Tagen oder früher kommt).
+- **Branchenvergleich:** KGV, Forward-KGV, EV/EBITDA und KBV neben allen schon geladenen Aktien aus demselben Sektor. Im Score wird das KGV gegen ein typisches Branchen-KGV bewertet (Richtwerte in `analysis.py`, `SECTOR_PE`), nicht mehr absolut.
+- **Backtest:** Knopf BACKTEST STARTEN rechnet das Signal für die letzten Jahre Tag für Tag nach und zeigt, wie es nach KAUFEN-Signalen weiterging, im Vergleich zu Kaufen & Halten und zum DAX bzw. S&P 500. Einschränkung: Kurs und Quant-Kennzahlen sind ehrlich nachgerechnet, Quartalszahlen und Bewertung zählen mit dem heutigen Stand, weil Yahoo keine alten Bilanzen liefert.
+
+## Alarme
+Links unter der Watchlist. Gemeldet wird, wenn eine Aktie neu auf KAUFEN springt (beim Laden der Startseite, einer Aktie oder stündlich im Hintergrund) und wenn das Paper-Trading einen Stop-Loss auslöst (alle 5 Minuten geprüft). Mit AUCH ALS WINDOWS-MELDUNG kommen sie zusätzlich unten rechts am Bildschirm. Funktioniert, solange das Terminal im Browser offen ist.
+
 ## Paper-Trading (Spielgeld)
 Oben rechts auf **PAPER-TRADING** klicken oder `F4` drücken. Das Terminal handelt dort automatisch mit 1000 $ Spielgeld (Swingtrading, Tage bis Wochen):
 
@@ -27,6 +36,7 @@ Oben rechts auf **PAPER-TRADING** klicken oder `F4` drücken. Das Terminal hande
 - **Bremse:** fällt das Konto unter 80 % vom Höchststand, kauft es nichts Neues.
 
 Gehandelt wird etwa jede Stunde, solange das Terminal läuft (am PC: solange das schwarze Fenster offen ist). **JETZT HANDELN** startet sofort einen Durchlauf, **ZURÜCKSETZEN** fängt wieder mit 1000 $ an.
+Die **Statistik** zeigt Trefferquote, Ø Gewinn/Verlust, Profit-Faktor, Max Drawdown und was 1000 $ im selben Zeitraum im S&P 500 und DAX gebracht hätten (auch als Linien im Kontowert-Chart).
 Der Kontostand liegt in `paper_konto.json` im Programmordner. Online bei Render geht er bei jedem Update und Neustart verloren, und der Server handelt nur, solange er wach ist. Regeln ändern: Zahlen oben in `paper.py`.
 
 ## Vom iPad öffnen
