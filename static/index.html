@@ -194,6 +194,8 @@ async function loadStocks(fresh, kind = "aktien") {
   const o = await getJSON(kind === "aktien" ? `/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}${fresh ? "&fresh=1" : ""}` : `/api/overview?list=${kind}`);
   if (gen !== STK.gen) return;
   STK.err = o.error || null; STK.syms = o.symbols || []; STK.groups = o.groups || {};
+  const had = new Set(STK.rows.map(r => r.symbol));  // vom Server schon vorgeladen: sofort anzeigen
+  for (const d of Object.values(o.ready || {})) if (!had.has(d.symbol) && d.signal) { checkSignal(d); STK.rows.push(d); }
   const have = new Set([...STK.rows.map(r => r.symbol), ...STK.failed.map(f => f.sym)]), queue = STK.syms.filter(s => !have.has(s));
   onStocks();
   const worker = async () => {  // je Aktie eine Anfrage, 3 gleichzeitig, damit Yahoo nicht blockt
@@ -885,8 +887,9 @@ async function bgCheck() {  // läuft im Hintergrund, solange die Seite offen is
 }
 async function bgSignals() {
   try {
-    const syms = (await (await fetch(`/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}`)).json()).symbols;
-    for (const s of syms) { const r = await fetch("/api/analyze/" + encodeURIComponent(s)); if (r.ok) { const d = await r.json(); if (d.signal) checkSignal(d); } }
+    const o = await (await fetch(`/api/overview?extra=${encodeURIComponent(Object.keys(WL()).join(","))}`)).json(), ready = o.ready || {};
+    Object.values(ready).forEach(d => d.signal && checkSignal(d));
+    for (const s of o.symbols.filter(s => !ready[s])) { const r = await fetch("/api/analyze/" + encodeURIComponent(s)); if (r.ok) { const d = await r.json(); if (d.signal) checkSignal(d); } }
   } catch (e) {}
 }
 setInterval(bgCheck, 5 * 60 * 1000);

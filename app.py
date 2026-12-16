@@ -4,9 +4,11 @@ import hmac
 import json
 import math
 import os
+import resource
 import socket
 import time
 import traceback
+import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import webbrowser
 from pathlib import Path
@@ -31,8 +33,10 @@ PASSWORT = os.environ.get("APP_PASSWORT")  # nur online gesetzt (Render); lokal 
 
 @app.get("/ping")
 def ping():
-    """Fuer den Weckdienst: haelt den Gratis-Server bei Render wach, ohne Passwort, ohne Daten."""
-    return "ok"
+    """Fuer den Weckdienst: haelt den Gratis-Server bei Render wach. Ohne Passwort, daher nur Zaehler, keine Daten."""
+    mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+    return (f"ok vorgeladen={len(_cache)}/{len(warm_symbols())} laeuft_seit={int(time.time() - _START) // 60}min "
+            f"speicher={mb}MB letzter_fehler={_last_err[0][:150]}")
 
 
 @app.before_request
@@ -73,6 +77,8 @@ def index():
 CACHE_SEC = 3600  # Ergebnisse 1 Stunde merken, damit Startseite und Klicks schnell sind
 _cache = {}
 _locks = {}
+_last_err = [""]
+_START = time.time()
 
 
 def analyze_cached(symbol, max_age=CACHE_SEC):
@@ -84,6 +90,8 @@ def analyze_cached(symbol, max_age=CACHE_SEC):
         data, status = analyze_symbol(symbol)
         if status == 200:  # Fehler nicht merken, Yahoo kann kurz weg sein
             _cache[symbol] = (time.time(), data, status)
+        else:
+            _last_err[0] = f"{symbol}: {data.get('error')}"
         return data, status
 
 
@@ -97,6 +105,9 @@ def _warm_loop():
         try:
             with ThreadPoolExecutor(3) as ex:  # 3 gleichzeitig, mehr bremst Yahoo aus
                 list(ex.map(lambda s: analyze_cached(s, max_age=40 * 60), warm_symbols()))
+            with app.test_request_context():  # Startseiten-Kacheln gleich mit vorladen
+                for route in (markets_route, marketstate_route, yields_route, insiders_route):
+                    route()
         except Exception:
             traceback.print_exc()
         time.sleep(5 * 60)
@@ -126,10 +137,16 @@ def overview():
     if request.args.get("fresh"):
         _cache.clear()
     if request.args.get("list") in MK.ASSETS:  # Reiter FOREX, KRYPTO, ROHSTOFFE
-        return jsonify(MK.asset_list(request.args["list"]))
-    lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
-    syms = [l.split("#")[0].strip().upper() for l in lines] + request.args.get("extra", "").upper().split(",")
-    return jsonify({"symbols": list(dict.fromkeys(s for s in syms if s))})  # Duplikate/Leerzeilen raus
+        o = MK.asset_list(request.args["list"])
+    else:
+        o = {"symbols": start_symbols(request.args.get("extra", ""))}
+    # schon vorgeladene Werte gleich mitschicken (nur was die Listen brauchen): eine Anfrage statt 30
+    o["ready"] = {s: {k: hit[1].get(k) for k in SUMMARY} for s in o["symbols"]
+                  if (hit := _cache.get(s)) and time.time() - hit[0] < CACHE_SEC}
+    return jsonify(o)
+
+
+SUMMARY = ("symbol", "name", "kind", "price", "currency", "change_pct", "market_cap", "total", "signal")
 
 
 def analyze_symbol(symbol):
@@ -496,7 +513,51 @@ def fx_usd(cur):
     return hit[1] / div
 
 
+GIST_TOKEN = os.environ.get("GIST_TOKEN")  # nur online: Konto zusaetzlich in einem geheimen GitHub-Gist sichern
+_gist = {"id": None, "ready": False}
+
+
+def gist_api(path, body=None, method="GET"):
+    req = urllib.request.Request("https://api.github.com" + path, method=method,
+                                 data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": f"Bearer {GIST_TOKEN}", "Accept": "application/vnd.github+json",
+                                          "User-Agent": "clausburg-terminal"})
+    with urllib.request.urlopen(req, timeout=15) as r:
+        return json.loads(r.read())
+
+
+def gist_pull():
+    """Nach einem Neustart: Konto aus dem Gist holen, denn der Gratis-Server verliert dabei seine Dateien."""
+    for g in gist_api("/gists?per_page=100"):
+        if PAPER_FILE.name in g["files"]:
+            _gist["id"] = g["id"]
+            PAPER_FILE.write_text(gist_api(f"/gists/{g['id']}")["files"][PAPER_FILE.name]["content"], encoding="utf-8")
+            break
+    _gist["ready"] = True  # erst jetzt speichern, sonst wuerde ein Netzfehler das Konto mit 1000 $ ueberschreiben
+
+
+def paper_save(s):
+    txt = json.dumps(s)
+    PAPER_FILE.write_text(txt, encoding="utf-8")
+    if not (GIST_TOKEN and _gist["ready"]):
+        return
+    try:
+        files = {PAPER_FILE.name: {"content": txt}}
+        if _gist["id"]:
+            gist_api(f"/gists/{_gist['id']}", {"files": files}, "PATCH")
+        else:
+            _gist["id"] = gist_api("/gists", {"description": "Clausburg Terminal: Paper-Trading-Konto", "public": False,
+                                              "files": files}, "POST")["id"]
+    except Exception:  # GitHub kurz weg: lokal ist gespeichert, naechster Trade versucht es wieder
+        traceback.print_exc()
+
+
 def paper_load():
+    if GIST_TOKEN and not _gist["ready"]:
+        try:
+            gist_pull()
+        except Exception:
+            traceback.print_exc()
     try:
         return json.loads(PAPER_FILE.read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -522,7 +583,7 @@ def paper_run():
             except Exception:  # Wechselkurs fehlt: Aktie diesmal auslassen
                 traceback.print_exc()
         paper.step(s, quotes)
-        PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
+        paper_save(s)
         return s
 
 
@@ -585,7 +646,7 @@ def paper_run_now():
 def paper_reset():
     with _paper_lock:
         s = paper.new_state()
-        PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
+        paper_save(s)
     return jsonify(paper_out(s))
 
 

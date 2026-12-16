@@ -81,7 +81,14 @@ Oben rechts auf **PAPER-TRADING** klicken oder `F4` drücken. Das Terminal hande
 
 Gehandelt wird etwa jede Stunde, solange das Terminal läuft (am PC: solange das schwarze Fenster offen ist). **JETZT HANDELN** startet sofort einen Durchlauf, **ZURÜCKSETZEN** fängt wieder mit 1000 $ an.
 Die **Statistik** zeigt Trefferquote, Ø Gewinn/Verlust, Profit-Faktor, Max Drawdown und was 1000 $ im selben Zeitraum im S&P 500 und DAX gebracht hätten (auch als Linien im Kontowert-Chart).
-Der Kontostand liegt in `paper_konto.json` im Programmordner. Online bei Render geht er bei jedem Update und Neustart verloren, und der Server handelt nur, solange er wach ist. Regeln ändern: Zahlen oben in `paper.py`.
+Der Kontostand liegt in `paper_konto.json` im Programmordner. Regeln ändern: Zahlen oben in `paper.py`.
+
+Online bei Render löscht jeder Neustart diese Datei. Damit das Konto erhalten bleibt, speichert der Server es in einem geheimen GitHub-Gist, sobald er einen GitHub-Schlüssel hat (einmalig einrichten):
+1. github.com → oben rechts dein Bild → **Settings** → ganz unten links **Developer settings** → **Personal access tokens** → **Tokens (classic)** → **Generate new token** → **Generate new token (classic)**.
+2. Bei „Note“ `clausburg` eintragen, bei „Expiration“ **No expiration** wählen und nur das Häkchen **gist** setzen. Unten auf **Generate token** tippen und den Schlüssel (`ghp_…`) kopieren.
+3. dashboard.render.com → `clausburg-terminal` → links **Environment** → **Add Environment Variable**: Key `GIST_TOKEN`, Value = der kopierte Schlüssel → **Save, rebuild, and deploy**.
+
+PC-Konto und Online-Konto sind getrennt. Den Gist findest du auf gist.github.com.
 
 ## Vom iPad öffnen
 1. `start.bat` am PC starten. Im schwarzen Fenster steht eine Zeile `Am iPad: http://192.168.…:5000`.
