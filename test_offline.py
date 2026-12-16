@@ -166,6 +166,8 @@ assert why == {"S7": "STOP-LOSS", "S6": "KURSZIEL", "S4": "SIGNAL NICHT KAUFEN"}
 assert abs(s["positions"]["S5"]["stop"] - 101) < 1e-9  # 106 - 5 Risiko
 assert "S7" not in s["positions"] and "S2" in s["positions"]  # Cooldown, Nachkauf aus der Liste
 assert abs(P.equity(s) - s["curve"][-1]["eq"]) < 1e-9 and s["trades"][0]["pnl"] < 0
+t0 = s["trades"][0]
+assert abs(t0["pnl"] - (t0["qty"] * (t0["exit"] - t0["entry"]) - 2 * P.FEE)) < 1e-9 and P.FEE == 1.0  # 1 $ je Kauf und Verkauf
 P.step(s, quotes, now=40 * DAY)
 assert {t["why"] for t in s["trades"]} >= {"HALTEDAUER"}
 st = P.summary(s)["stats"]

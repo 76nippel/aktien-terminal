@@ -73,9 +73,9 @@ Links unter der Watchlist. Gemeldet wird, wenn eine Aktie neu auf KAUFEN springt
 ## Paper-Trading (Spielgeld)
 Oben rechts auf **PAPER-TRADING** klicken oder `F4` drücken. Das Terminal handelt dort automatisch mit 1000 $ Spielgeld (Swingtrading, Tage bis Wochen):
 
-- **Kauf:** die bestbewerteten Aktien mit Signal KAUFEN aus `startseite.txt`, nur im Aufwärtstrend (Kurs über 50-Tage-Schnitt), höchstens 5 gleichzeitig.
+- **Kauf:** die bestbewerteten Werte mit Signal KAUFEN, nur im Aufwärtstrend (Kurs über 50-Tage-Schnitt), höchstens 5 gleichzeitig. Gehandelt werden die Aktien aus `startseite.txt` und alle Werte der Reiter FOREX, KRYPTO und ROHSTOFFE.
 - **Risiko:** jede Position ist so groß, dass beim Stop-Loss höchstens 1,5 % vom Konto verloren gehen. Stop 4–12 % unter Einstieg je nach Schwankung, zieht im Gewinn nach.
-- **Hebel:** alle Positionen zusammen höchstens 2x Kontowert; geliehenes Geld kostet 6 % Zinsen p.a.
+- **Hebel:** alle Positionen zusammen höchstens 2x Kontowert; geliehenes Geld kostet 6 % Zinsen p.a. Gebühr: 1 $ je Order (Kauf und Verkauf je 1 $).
 - **Verkauf:** Stop-Loss, Kursziel (2x Stop-Abstand), Signal NICHT KAUFEN oder nach 30 Tagen.
 - **Bremse:** fällt das Konto unter 80 % vom Höchststand, kauft es nichts Neues.
 

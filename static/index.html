@@ -818,12 +818,12 @@ async function paperView(action) {
       <tr><th>Aktie</th><th>Kauf</th><th>Verkauf</th><th>Einstieg</th><th>Ausstieg</th><th>%</th><th>G/V</th><th>Grund</th></tr>
       ${trades || '<tr><td class="dim" colspan="8">Noch keine.</td></tr>'}</table></div></div>
     <div class="panel"><h2>REGELN</h2><div class="body note" style="font-size:12px">
-      <b class="amber">Kauf:</b> die bestbewerteten Aktien mit Signal KAUFEN aus startseite.txt, nur wenn der Kurs über dem 50-Tage-Schnitt liegt. Höchstens ${R.max_pos} gleichzeitig.<br>
+      <b class="amber">Kauf:</b> die bestbewerteten Werte mit Signal KAUFEN: Aktien aus startseite.txt plus alle Devisen, Krypto und Rohstoffe aus den Reitern, nur wenn der Kurs über dem 50-Tage-Schnitt liegt. Höchstens ${R.max_pos} gleichzeitig.<br>
       <b class="amber">Größe:</b> so viel, dass beim Stop-Loss höchstens ${(R.risk * 100).toFixed(1)}% vom Konto verloren gehen. Alle Positionen zusammen höchstens ${R.max_lev}x Kontowert (Hebel).<br>
       <b class="amber">Stop-Loss:</b> ${R.stop_min * 100}–${R.stop_max * 100}% unter Einstieg, je nach Schwankung der Aktie. Ab 1 Risiko-Einheit im Plus zieht er nach.<br>
       <b class="amber">Verkauf:</b> Stop-Loss, Kursziel (${R.crv}x Stop-Abstand), Signal NICHT KAUFEN oder nach ${R.max_days} Tagen.<br>
       <b class="amber">Bremse:</b> fällt das Konto unter ${R.dd_stop * 100}% vom Höchststand, wird nichts Neues gekauft.<br>
-      <b class="amber">Kosten:</b> ${R.fee * 100}% Gebühr je Order, ${R.margin_rate * 100}% Zinsen p.a. auf geliehenes Geld. Euro-Kurse werden in Dollar umgerechnet.<br>
+      <b class="amber">Kosten:</b> $${R.fee} Gebühr je Order (Kauf und Verkauf), ${R.margin_rate * 100}% Zinsen p.a. auf geliehenes Geld. Euro-Kurse werden in Dollar umgerechnet.<br>
       Gehandelt wird etwa stündlich, solange das Terminal läuft, zu den aktuellen Yahoo-Kursen. Nur Simulation, kein echtes Geld, keine Anlageberatung.
     </div></div>
   </div>`;
