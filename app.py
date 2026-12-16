@@ -38,6 +38,15 @@ def passwort_pruefen():
     return Response("Passwort noetig", 401, {"WWW-Authenticate": 'Basic realm="Clausburg Terminal"'})
 
 
+@app.errorhandler(404)
+@app.errorhandler(500)
+def api_error(e):
+    """API-Fehler als JSON, damit der Browser eine Meldung statt einer HTML-Seite bekommt."""
+    if request.path.startswith("/api/"):
+        return jsonify({"error": f"{e.code} {e.name}: {request.path}"}), e.code
+    return e
+
+
 def clean(o):
     """NaN/inf sind kein gültiges JSON."""
     if isinstance(o, float) and (math.isnan(o) or math.isinf(o)):
@@ -440,6 +449,11 @@ def paper_reset():
 
 
 if __name__ == "__main__":
+    with socket.socket() as probe:  # Windows lässt einen zweiten Server auf denselben Port, dann antwortet die alte Version
+        if probe.connect_ex(("127.0.0.1", 5000)) == 0:
+            print("\n  FEHLER: Das Terminal laeuft schon in einem anderen schwarzen Fenster.")
+            print("  Bitte ALLE schwarzen Terminal-Fenster schliessen und start.bat neu starten.\n")
+            raise SystemExit(1)
     Timer(1.0, lambda: webbrowser.open("http://127.0.0.1:5000")).start()
     try:  # eigene WLAN-IP herausfinden; UDP-connect verschickt nichts
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)

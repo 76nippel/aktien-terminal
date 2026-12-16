@@ -226,3 +226,9 @@ c = appmod.app.test_client()
 assert c.get("/api/montecarlo/test").status_code == 200 and c.get("/api/corrnet/test").get_json()["me"] == "TEST"
 assert c.get("/api/volsurface/test").status_code in (404, 500)  # Fake-Ticker hat keine Optionen
 print("OK Quant-Grafiken", round(mc["p_up"], 2), cn["nearest"][0])
+
+# Unbekannte API-Adresse -> JSON-Fehler statt HTML-Seite
+r = appmod.app.test_client().get("/api/gibtsnicht")
+assert r.status_code == 404 and "gibtsnicht" in r.get_json()["error"]
+assert appmod.app.test_client().get("/gibtsnicht").status_code == 404
+print("OK API-Fehler als JSON")
