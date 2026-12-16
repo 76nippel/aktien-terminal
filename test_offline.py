@@ -354,3 +354,12 @@ appmod.gist_api = lambda *a, **k: 1 / 0  # GitHub nicht erreichbar: nichts ueber
 appmod.paper_save(appmod.paper_load()); assert '"cash": 99' in gists["g1"][appmod.PAPER_FILE.name]["content"]
 appmod.GIST_TOKEN = None
 print("OK Paper-Konto im Gist")
+
+# Startseite: vorgeladene Werte kommen gleich mit der Liste, /ping zeigt den Stand
+appmod._cache["SAP.DE"] = (time.time(), {"symbol": "SAP.DE", "name": "SAP", "signal": "KAUFEN", "total": 70, "blocks": {}}, 200)
+o = appmod.app.test_client().get("/api/overview").get_json()
+assert o["ready"]["SAP.DE"]["signal"] == "KAUFEN" and "blocks" not in o["ready"]["SAP.DE"], o["ready"]
+assert "ready" in appmod.app.test_client().get("/api/overview?list=krypto").get_json()
+p = appmod.app.test_client().get("/ping").get_data(as_text=True)
+assert p.startswith("ok vorgeladen="), p
+print("OK Liste sofort:", p)
