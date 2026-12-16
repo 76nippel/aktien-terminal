@@ -88,6 +88,7 @@ by_title = {n["title"]: n for n in d["news"]}
 assert by_title["Testfirma beats estimates, raises guidance"]["summary"] == "Testfirma reported record revenue."
 assert by_title["Regulator opens probe into <script>Testfirma</script>"]["summary"] == ""
 assert len(A.short_summary("wort " * 100)) <= 182
+assert d["facts"]["pe"] == 18 and d["facts"]["summary"] is None
 assert len(d["quarters"]) == 5 and len(d["chart"]) == 500
 # Zusatzquellen: Google-Dublette entfernt, neueste News zuerst, Abgleich mit SEC und Finnhub
 titles = [n["title"] for n in d["news"]]

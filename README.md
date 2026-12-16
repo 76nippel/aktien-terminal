@@ -18,6 +18,10 @@ Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker 
 Klick auf eine Aktie öffnet die Analyse, `Esc` oder Klick auf „CLAUSBURG“ führt zurück. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
 
 ## In der Analyse einer Aktie
+Aufbau wie ein Profi-Terminal: oben Kursleiste mit Volumen, Tageshoch/-tief und Signal, darunter Reiter **ÜBERSICHT · ANALYSE · FINANZEN · VERGLEICH · NEWS · DATENQUELLEN · BACKTEST**.
+Die Übersicht zeigt links Kacheln (Heute, Bewertung, Aktien), in der Mitte den Kurs-Chart und rechts Signal, Analysten-Kursziele, 52 Wochen, Profitabilität und Wachstum, darunter das Firmenprofil.
+Rechts daneben läuft immer das **3D-Mikrostruktur-Modell** der Aktie (⛶ öffnet es groß). Auf schmalen Bildschirmen wie dem iPad im Hochformat rutscht es unter die Analyse.
+
 - **Kurs-Chart** der letzten 2 Jahre mit 50- und 200-Tage-Linie.
 - **Dividende & Termine:** Dividendenrendite, Ausschüttungsquote, Ex-Tag und das nächste Quartalszahlen-Datum (orange, wenn es in 14 Tagen oder früher kommt).
 - **Branchenvergleich:** KGV, Forward-KGV, EV/EBITDA und KBV neben allen schon geladenen Aktien aus demselben Sektor. Im Score wird das KGV gegen ein typisches Branchen-KGV bewertet (Richtwerte in `analysis.py`, `SECTOR_PE`), nicht mehr absolut.
