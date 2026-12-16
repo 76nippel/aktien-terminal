@@ -301,3 +301,16 @@ appmod.yf.Ticker = FakeTicker  # 500 Tageskurse für VIX, S&P und DAX
 j = appmod.app.test_client().get("/api/marketstate").get_json()
 assert j["level"] and j["spx"]["pts"], j.keys()
 print("OK Marktlage", ms["level"], ms["spx"]["phase"][0], "| Crash:", MK.regime_path(crash)["phase"][0])
+
+# Reiter FOREX, KRYPTO, ROHSTOFFE: Listen und Bewertung ohne Bilanz
+assert [MK.kind_of(s) for s in ("EURUSD=X", "BTC-USD", "GC=F", "SAP.DE", "BRK-B")] == ["forex", "krypto", "rohstoff", "aktie", "aktie"]
+c = appmod.app.test_client()
+for k in MK.ASSETS:
+    o = c.get(f"/api/overview?list={k}").get_json()
+    assert len(o["symbols"]) >= 10 and set(o["groups"]) == set(o["symbols"]), k
+appmod.yf.Ticker = FakeTicker
+d = c.get("/api/analyze/btc-usd").get_json()
+assert d["kind"] == "krypto" and d["name"] == "Bitcoin" and d["scores"]["quartal"] is None and d["scores"]["bewertung"] is None, d["scores"]
+assert d["signal"] in ("KAUFEN", "BEOBACHTEN", "NICHT KAUFEN") and "Fundamentaldaten" not in d["reason"] and not d["quarters"]
+assert S.news_query("Gold", "GC=F") == '"Gold" when:14d' and c.get("/api/analyze/test").get_json()["kind"] == "aktie"
+print("OK Forex/Krypto/Rohstoffe", {k: len(MK.asset_list(k)["symbols"]) for k in MK.ASSETS}, d["signal"], d["total"])

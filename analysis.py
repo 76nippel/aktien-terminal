@@ -394,6 +394,12 @@ def verdict(blocks):
     # Harte Bremsen: sehr teure oder fundamental schwache Aktie nie als KAUFEN markieren
     capped = (blocks.get("bewertung") is not None and blocks["bewertung"] < 30) or \
              (blocks.get("quartal") is not None and blocks["quartal"] < 30)
+    if blocks.get("quartal") is None and blocks.get("bewertung") is None:  # Devisen, Krypto, Rohstoffe: keine Bilanz
+        if total >= 65:
+            return total, "KAUFEN", "Trend, Quant-Kennzahlen und News sprechen insgesamt für einen Einstieg."
+        if total >= 45:
+            return total, "BEOBACHTEN", "Gemischtes Bild bei Trend und News: auf besseren Einstieg warten."
+        return total, "NICHT KAUFEN", "Abwärtstrend, hohe Schwankung oder schlechte News."
     if total >= 65 and not capped:
         return total, "KAUFEN", "Fundamentaldaten, Bewertung und Markttechnik sprechen insgesamt für einen Einstieg."
     if total >= 45:

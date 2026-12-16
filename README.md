@@ -25,6 +25,11 @@ Oben unter dem Eingabefeld ist eine Reiter-Leiste: STARTSEITE, AKTIEN, ANALYSE, 
 Die Liste **KAUFEN · BEOBACHTEN · NICHT KAUFEN** (je Land ein Block, beste zuerst) plus die vollständigen Listen der **Insider-Käufe und -Verkäufe** (180 Tage) und der **Großinvestoren**, die zuletzt aufgestockt haben. Insider-Daten hat Yahoo fast nur für US-Aktien.
 Bewertet werden die Aktien aus `startseite.txt` (mit Editor öffnen, ein Ticker pro Zeile) plus deine Watchlist. Ergebnisse werden 1 Stunde gemerkt, `F5` lädt neu.
 
+## Reiter FOREX, KRYPTO, ROHSTOFFE
+Gleicher Aufbau wie AKTIEN: KAUFEN · BEOBACHTEN · NICHT KAUFEN, je Gruppe ein Block (z. B. Hauptwährungen, Euro-Kreuze, Schwellenländer · große Coins, Altcoins · Edelmetalle, Energie, Agrar). Klick öffnet die gleiche Analyse wie bei Aktien.
+Weil es dort keine Bilanzen gibt, zählen nur Quant/Technik und News, und statt Bewertung, Profitabilität und Analysten-Kurszielen stehen Kacheln **PERFORMANCE** (1 Woche bis 2 Jahre) und **RISIKO** (Schwankung, Drawdown, Sharpe, RSI, Trend).
+Die Listen stehen in `markets.py` unter `ASSETS`. Einzelne Werte kann man auch oben eingeben: Devisen mit `=X` (`EURUSD=X`), Krypto mit `-USD` (`BTC-USD`), Rohstoffe mit `=F` (`GC=F` = Gold).
+
 ## In der Analyse einer Aktie
 Aufbau wie ein Profi-Terminal: oben Kursleiste mit Volumen, Tageshoch/-tief und Signal, darunter Reiter **ÜBERSICHT · ANALYSE · FINANZEN · VERGLEICH · NEWS · DATENQUELLEN · BACKTEST**.
 Die Übersicht zeigt links Kacheln (Heute, Bewertung, Aktien), in der Mitte den Kurs-Chart und rechts Signal, Analysten-Kursziele, 52 Wochen, Profitabilität und Wachstum, darunter das Firmenprofil.
