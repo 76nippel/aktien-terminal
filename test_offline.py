@@ -241,3 +241,49 @@ r = appmod.app.test_client().get("/api/gibtsnicht")
 assert r.status_code == 404 and "gibtsnicht" in r.get_json()["error"]
 assert appmod.app.test_client().get("/gibtsnicht").status_code == 404
 print("OK API-Fehler als JSON")
+
+# Startseite neu: Weltbörsen, Zinskurve, Insider, Fourier
+import markets as MK
+h = pd.DataFrame({"Close": [100.0, 102.0]}, index=pd.bdate_range("2026-12-14", periods=2))
+qt = MK.quote(h)
+assert abs(qt["chg"] - 0.02) < 1e-9 and MK.quote(h.head(1)) is None
+mk = MK.markets({"^GDAXI": qt, "EURUSD=X": {"p": 1.1, "chg": 0, "spark": []}})
+assert [g["name"] for g in mk["globe"]] == ["DAX"] and mk["eurusd"] == 1.1 and {t["name"] for t in mk["tape"]} == {"DAX", "EUR/USD"}
+CSV = "Date,\"1 Mo\",\"3 Mo\",\"2 Yr\",\"10 Yr\",\"30 Yr\"\n" + "\n".join(
+    f"{d:%m/%d/%Y},4.{i % 10},4.1,3.9,4.{(i * 3) % 10},4.8" for i, d in enumerate(pd.bdate_range("2025-01-01", periods=300)[::-1]))
+rows = MK.parse_treasury(CSV + "\nkaputt,x")
+assert len(rows) == 300 and rows["2025-01-01"]["2J"] == 3.9
+yg = MK.yield_grid(rows)
+assert yg["mats"] == ["1M", "3M", "2J", "10J", "30J"] and yg["dates"][-1] == max(rows) and len(yg["grid"]) == 60 and len(yg["grid"][0]) == 5
+assert yg["spread_10_2"] == yg["now"]["10J"] - 3.9 and MK.yield_grid({})["error"]
+it = pd.DataFrame({"Start Date": pd.to_datetime(["2026-12-01", "2026-11-01", "2020-01-01", "2026-12-02"]), "Insider": ["COOK TIMOTHY D"] * 4,
+                   "Position": ["CEO"] * 4, "Text": ["Purchase at price 10", "Sale at price 12", "Purchase at price 1", "Stock Gift"],
+                   "Shares": [100, 50, 1, 5], "Value": [1000, 600, 1, None]})
+ir = MK.insider_rows("AAPL", it, datetime.date(2026, 6, 1))
+assert [(r["type"], r["name"]) for r in ir] == [("KAUF", "Cook Timothy D"), ("VERKAUF", "Cook Timothy D")], ir
+ih = pd.DataFrame({"Date Reported": pd.to_datetime(["2026-09-30"] * 3), "Holder": ["Vanguard", "Blackrock", "X"], "pctHeld": [0.09, 0.07, 0.01],
+                   "Shares": [1100, 500, 10], "Value": [11000, 5000, 100], "pctChange": [0.1, -0.02, None]})
+hr = MK.holder_rows("AAPL", ih)
+assert len(hr) == 1 and hr[0]["holder"] == "Vanguard" and abs(hr[0]["added"] - 100) < 1e-6 and MK.holder_rows("X", None) == []
+t = np.arange(500)
+ff = QG.fourier(100 * np.exp(0.0005 * t + 0.05 * np.cos(2 * np.pi * t / 50) + 0.01 * np.random.default_rng(3).normal(size=500)))
+assert abs(ff["cycles"][0]["days"] - 50) < 1.5 and 3 < ff["cycles"][0]["amp"] < 7 and len(ff["spectrum"]) == 32, ff["cycles"]
+assert len(ff["wave"]) == 250 + 60 and QG.fourier([1.0] * 50)["error"]
+c50 = ff["cycles"][0]  # bei t=499 steht cos(2πt/50) kurz vor dem Hoch (t=500): steigend, Hoch in ~1 Tag
+assert c50["rising"] and c50["to_high"] < 3 and abs(c50["to_low"] - 26) < 3, c50
+
+class FakeT2:
+    def __init__(self, s): self.s = s
+    def history(self, **kw): return h if "^" in self.s or "=" in self.s or "-" in self.s or ".SS" in self.s else FakeTicker(self.s).history()
+    insider_transactions, institutional_holders = it, ih
+appmod.yf.Ticker = FakeT2
+appmod.sources.fetch = lambda url: CSV
+c = appmod.app.test_client()
+j = c.get("/api/markets").get_json()
+assert len(j["globe"]) == len(MK.GLOBE) and len(j["tape"]) == len(MK.TAPE), j
+j = c.get("/api/yields").get_json()
+assert j["source"] == "US-Finanzministerium" and len(j["mats"]) == 5, j
+j = c.get("/api/insiders?extra=AAPL").get_json()
+assert j["symbols"] == 30 and {x["type"] for x in j["insiders"]} <= {"KAUF", "VERKAUF"} and j["holders"][0]["holder"] == "Vanguard", {k: (v if k == "symbols" else v[:2]) for k, v in j.items()}
+assert c.get("/api/fourier/test").get_json()["cycles"]
+print("OK Startseite neu: Globus", len(MK.GLOBE), "Börsen, Zinskurve, Insider", len(j["insiders"]), "Fourier", round(ff["cycles"][0]["days"], 1), "Tage")

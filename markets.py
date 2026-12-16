@@ -1,0 +1,115 @@
+"""Startseite: Weltbörsen für Globus und Laufband, US-Zinskurve, Insider- und Großinvestoren-Käufe."""
+import csv
+import datetime as dt
+import io
+
+import pandas as pd
+
+# Börsen auf dem Globus: Index, Name, Stadt, Breite, Länge
+GLOBE = [("^GDAXI", "DAX", "Frankfurt", 50.11, 8.68), ("^STOXX50E", "Euro Stoxx 50", "Brüssel", 50.85, 4.35),
+         ("^FTSE", "FTSE 100", "London", 51.51, -0.13), ("^FCHI", "CAC 40", "Paris", 48.86, 2.35),
+         ("^SSMI", "SMI", "Zürich", 47.37, 8.54), ("^GSPC", "S&P 500", "New York", 40.71, -74.01),
+         ("^IXIC", "Nasdaq", "New York", 40.76, -73.98), ("^GSPTSE", "TSX", "Toronto", 43.65, -79.38),
+         ("^BVSP", "Bovespa", "São Paulo", -23.55, -46.63), ("^MXX", "IPC", "Mexiko-Stadt", 19.43, -99.13),
+         ("^N225", "Nikkei 225", "Tokio", 35.68, 139.69), ("^HSI", "Hang Seng", "Hongkong", 22.32, 114.17),
+         ("000001.SS", "Shanghai", "Shanghai", 31.23, 121.47), ("^KS11", "KOSPI", "Seoul", 37.57, 126.98),
+         ("^BSESN", "Sensex", "Mumbai", 19.08, 72.88), ("^AXJO", "ASX 200", "Sydney", -33.87, 151.21),
+         ("^STI", "STI", "Singapur", 1.29, 103.85), ("^J203.JO", "JSE", "Johannesburg", -26.2, 28.05)]
+# Laufband: Indizes plus Krypto, Rohstoffe, Devisen, Zinsen
+TAPE = [("^GDAXI", "DAX"), ("^GSPC", "S&P 500"), ("^IXIC", "NASDAQ"), ("^DJI", "DOW JONES"), ("^STOXX50E", "EURO STOXX 50"),
+        ("^N225", "NIKKEI"), ("^HSI", "HANG SENG"), ("BTC-USD", "BITCOIN"), ("ETH-USD", "ETHEREUM"), ("GC=F", "GOLD"),
+        ("SI=F", "SILBER"), ("BZ=F", "ÖL BRENT"), ("EURUSD=X", "EUR/USD"), ("^TNX", "US 10J ZINS"), ("^VIX", "VIX ANGST")]
+SYMBOLS = list(dict.fromkeys([g[0] for g in GLOBE] + [t[0] for t in TAPE]))
+
+
+def quote(hist):
+    """Letzter Kurs und Änderung zum Vortag aus Tageskursen (die heutige Zeile ist während des Handels live)."""
+    c = hist["Close"].dropna()
+    if len(c) < 2:
+        return None
+    return {"p": float(c.iloc[-1]), "chg": float(c.iloc[-1] / c.iloc[-2] - 1), "spark": [float(x) for x in c.iloc[-20:]]}
+
+
+def markets(quotes):
+    """quotes: {Symbol: quote()} -> Globus-Punkte und Laufband."""
+    globe = [{"sym": s, "name": n, "city": c, "lat": la, "lon": lo, **quotes[s]} for s, n, c, la, lo in GLOBE if quotes.get(s)]
+    tape = [{"sym": s, "name": n, **quotes[s]} for s, n in TAPE if quotes.get(s)]
+    return {"globe": globe, "tape": tape, "eurusd": (quotes.get("EURUSD=X") or {}).get("p")}
+
+
+# ---------- US-Zinskurve (US-Finanzministerium, ohne Schlüssel; sonst Yahoo mit 4 Laufzeiten) ----------
+TREASURY = ("https://home.treasury.gov/resource-center/data-chart-center/interest-rates/daily-treasury-rates.csv/{y}/all"
+            "?type=daily_treasury_yield_curve&field_tdr_date_value={y}&page&_format=csv")
+MATS = [("1 Mo", "1M"), ("3 Mo", "3M"), ("6 Mo", "6M"), ("1 Yr", "1J"), ("2 Yr", "2J"), ("3 Yr", "3J"),
+        ("5 Yr", "5J"), ("7 Yr", "7J"), ("10 Yr", "10J"), ("20 Yr", "20J"), ("30 Yr", "30J")]
+YAHOO_YIELDS = [("^IRX", "3M"), ("^FVX", "5J"), ("^TNX", "10J"), ("^TYX", "30J")]
+
+
+def parse_treasury(text):
+    """CSV des Finanzministeriums -> {Datum: {Laufzeit: Rendite}}."""
+    out = {}
+    for r in csv.DictReader(io.StringIO(text)):
+        try:
+            d = dt.datetime.strptime(r["Date"], "%m/%d/%Y").date().isoformat()
+            out[d] = {lab: float(r[col]) for col, lab in MATS if r.get(col)}
+        except (KeyError, ValueError):
+            continue
+    return out
+
+
+def yield_grid(rows, step=5, source=""):
+    """{Datum: {Laufzeit: Rendite}} -> Raster Zeit (x) × Laufzeit (y) für die 3D-Fläche, jeder 5. Handelstag."""
+    days = sorted(rows)
+    mats = [lab for _, lab in MATS if all(lab in rows[d] for d in days[-5:])] or [lab for _, lab in YAHOO_YIELDS]
+    days = [d for d in days if all(m in rows[d] for m in mats)]
+    if len(days) < 10:
+        return {"error": "Keine Zinsdaten erreichbar."}
+    pick = days[::-1][::step][::-1]  # vom neuesten Tag rückwärts, damit heute immer drin ist
+    last, year = rows[pick[-1]], rows[pick[-53]] if len(pick) > 52 else rows[pick[0]]
+    return {"dates": pick, "mats": mats, "grid": [[rows[d][m] for m in mats] for d in pick], "source": source,
+            "now": last, "year_ago": year, "spread_10_2": last["10J"] - last["2J"] if "2J" in last and "10J" in last else None}
+
+
+def yahoo_yield_rows(histories):
+    """{Laufzeit: Close-Serie} von Yahoo -> {Datum: {Laufzeit: Rendite}}."""
+    df = pd.DataFrame({lab: h for lab, h in histories.items()})
+    df.index = [str(i)[:10] for i in df.index]
+    return {d: {k: float(v) for k, v in r.items() if pd.notna(v)} for d, r in df.groupby(level=0).last().iterrows()}
+
+
+# ---------- Insider (Vorstände, Aufsichtsräte) und Großinvestoren (Fonds, Banken) ----------
+
+def insider_rows(sym, df, since):
+    """Yahoo insider_transactions -> nur echte Käufe und Verkäufe ab Datum since."""
+    out = []
+    if df is None or df.empty:
+        return out
+    for _, r in df.iterrows():
+        text = str(r.get("Text") or "")
+        kind = "KAUF" if text.startswith("Purchase") else "VERKAUF" if text.startswith("Sale") else None
+        d = r.get("Start Date")
+        if not kind or pd.isna(d) or d.date() < since:
+            continue
+        num = lambda v: None if pd.isna(v) else float(v)
+        out.append({"symbol": sym, "date": d.date().isoformat(), "name": str(r.get("Insider") or "").title(),
+                    "position": str(r.get("Position") or ""), "type": kind, "shares": num(r.get("Shares")),
+                    "value": num(r.get("Value")), "text": text})
+    return out
+
+
+def holder_rows(sym, df):
+    """Yahoo institutional_holders -> Großinvestoren, die zuletzt aufgestockt haben (pctChange > 0)."""
+    out = []
+    if df is None or df.empty or "pctChange" not in df:
+        return out
+    for _, r in df.iterrows():
+        ch = r.get("pctChange")
+        if pd.isna(ch) or ch <= 0:
+            continue
+        d = r.get("Date Reported")
+        shares = float(r.get("Shares") or 0)
+        out.append({"symbol": sym, "holder": str(r.get("Holder")), "date": None if pd.isna(d) else d.date().isoformat(),
+                    "pct_change": float(ch), "pct_held": None if pd.isna(r.get("pctHeld")) else float(r.get("pctHeld")),
+                    "shares": shares, "value": float(r.get("Value") or 0),
+                    "added": shares - shares / (1 + float(ch))})  # neu gekaufte Stück
+    return out
