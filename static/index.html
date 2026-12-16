@@ -75,6 +75,10 @@
   @media (max-width:1300px) { .eq { grid-template-columns:minmax(0,1fr); } }
   @media (max-width:900px) { .ov { grid-template-columns:minmax(0,1fr); } }
   #out { min-width:0; }
+  .gauge { position:relative; height:12px; margin-top:8px; background:#111; }
+  .gauge i { position:absolute; top:0; height:100%; opacity:0.85; }
+  .gauge b { position:absolute; top:-4px; width:3px; height:20px; background:#fff; margin-left:-1px; box-shadow:0 0 6px #fff; }
+  @media (min-width:1301px) { .eq-right { position:sticky; top:4px; } }
   .tape { overflow:hidden; white-space:nowrap; background:#0a0a0a; border:1px solid var(--line); margin-bottom:4px; }
   .tape-in { display:inline-block; padding:5px 8px; }
   .tape-in.run { padding:5px 0; animation:tape linear infinite; } .tape:hover .tape-in { animation-play-state:paused; }
@@ -244,15 +248,17 @@ function home(fresh) {
       <canvas id="globe" style="height:440px;cursor:grab;touch-action:none"></canvas><div class="note" id="globe-note">Lade Kurse …</div></div></div>
     <div class="panel"><h2>MARKT-HEATMAP <span class="dim">Größe = Börsenwert · Farbe = heute</span></h2><div class="body">
       <div class="heat" id="heat" style="height:440px"></div><div class="note" id="heat-note"></div></div></div>
+    <div class="panel"><h2>MARKT-VOLATILITÄT <span class="dim">ist der Markt gerade nervös?</span></h2><div class="body" id="vola"><div id="msg">LADE …</div></div></div>
+    <div class="panel"><h2>MARKTENTWICKLUNG 3D <span class="dim">Quant-Modell des Marktzyklus · ziehen dreht</span></h2><div class="body" id="evo"><div id="msg">LADE …</div></div></div>
     <div class="panel"><h2>US-ZINSKURVE 3D <span class="dim">Rendite je Laufzeit, 2 Jahre</span></h2><div class="body" id="yc"><div id="msg">LADE ZINSEN …</div></div></div>
     <div class="panel"><h2>INSIDER & GROSSINVESTOREN <span class="dim">Käufe · alles im Reiter AKTIEN</span></h2><div class="body" id="ins">${insPanels(null)}</div></div>
   </div>
   <div class="body note">Daten von Yahoo Finance und dem US-Finanzministerium, Börsen-Kurse 1 Minute verzögert zwischengespeichert. Keine Anlageberatung.</div>`;
   run.globe = { yaw: 0.35, pitch: 0.75, zoom: 1, auto: true, m: MKT };
   spin($("#globe"), run.globe, drawGlobe);
-  setRedraw(drawHeat);
+  setRedraw(() => drawHeat());
   onStocks = () => { if (current === run) drawHeat(); };
-  loadStocks(fresh); homeMarkets(run, fresh); homeYields(run, fresh);
+  loadStocks(fresh); homeMarkets(run, fresh); homeYields(run, fresh); homeState(run, fresh);
   loadInsiders(fresh).then(I => { if (current === run) $("#ins").innerHTML = insPanels(I); });
 }
 async function homeMarkets(run, fresh) {  // alle 60 s neu, solange die Startseite offen ist
@@ -374,6 +380,72 @@ function drawGlobe(c, st) {
   g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText(M.length ? "BÖRSEN HEUTE" : "LADE BÖRSEN …", 8, 14);
 }
 
+// Marktlage: Volatilitäts-Urteil (VIX, Schwankung S&P/DAX) und 3D-Modell des Marktzyklus
+const LEVEL_COL = { RUHIG: "var(--up)", NORMAL: "var(--blue)", VOLATIL: "var(--amber)", PANIK: "var(--down)" };
+async function homeState(run, fresh) {
+  const s = await getJSON("/api/marketstate" + (fresh ? "?fresh=1" : ""));
+  if (current !== run) return;
+  if (s.error) { ["#vola", "#evo"].forEach(id => $(id).innerHTML = `<div class="note down" style="padding:20px">${esc(s.error)}</div>`); return; }
+  const pc = v => (v * 100).toFixed(0) + " %", idx = [s.spx, s.dax].filter(Boolean);
+  const rvRow = x => `<tr><td>Schwankung ${esc(x.name)} <span class="dim">20 Tage, p.a.</span></td><td class="${x.rv_pct > 0.8 ? "down" : x.rv_pct < 0.3 ? "up" : ""}">${pc(x.rv)}</td>
+    <td class="dim">höher als an ${pc(x.rv_pct)} der Tage</td></tr>`;
+  const term = s.term == null ? "" : `<tr><td>Laufzeitstruktur <span class="dim">VIX 3 Monate / VIX</span></td><td class="${s.term < 1 ? "down" : "up"}">${s.term.toFixed(2)}</td>
+    <td class="dim">${s.term < 1 ? "invertiert: akute Angst jetzt" : "normal: Markt erwartet Beruhigung"}</td></tr>`;
+  const gauge = [[0, 15, "#1e7a45"], [15, 20, "#2a5f8f"], [20, 30, "#a8701a"], [30, 50, "#a12a2a"]].map(([a, b, c]) =>
+    `<i style="left:${a * 2}%;width:${(b - a) * 2}%;background:${c}"></i>`).join("");
+  $("#vola").innerHTML = `<div style="display:flex;align-items:baseline;gap:14px;flex-wrap:wrap">
+      <span style="font-size:30px;font-weight:bold;color:${LEVEL_COL[s.level]}">${s.level}</span>
+      <span>VIX <b class="amber big">${s.vix.toFixed(1)}</b></span><span class="dim">${esc(s.level_text)}</span></div>
+    <div class="gauge">${gauge}<b style="left:${Math.min(50, s.vix) * 2}%"></b></div>
+    <div class="note" style="display:flex;justify-content:space-between"><span>0 ruhig</span><span>15</span><span>20</span><span>30 Panik ab hier</span><span>50</span></div>
+    <canvas id="vix-c" style="height:200px;margin-top:6px"></canvas>
+    <table style="margin-top:4px">${idx.map(rvRow).join("")}${term}
+      <tr><td>VIX im Jahresvergleich</td><td>${pc(s.vix_pct)}</td><td class="dim">der Tage war er niedriger</td></tr></table>
+    <div class="note" style="margin-top:4px">VIX = erwartete Schwankung des S&amp;P 500 für 30 Tage aus Optionspreisen („Angstbarometer“). Unter 15 ruhig, 15–20 normal, 20–30 volatil, über 30 Panik.
+    In volatilen Phasen: kleinere Positionen und weitere Stops.</div>`;
+  const prev = redraw;
+  setRedraw(() => { prev(); drawLines("vix-c", s.vix_hist.map((_, i) => i === s.vix_hist.length - 1 ? "heute" : i ? "" : "vor 1 Jahr"),
+    [{ v: s.vix_hist, col: "#ffa028", name: "VIX 1 JAHR" }, { v: s.vix_hist.map(() => 20), col: "#555", name: "" }]); });
+  $("#evo").innerHTML = `<canvas id="evo-c" style="height:380px;cursor:grab;touch-action:none"></canvas>
+    <table style="margin-top:4px">${idx.map(x => `<tr><td style="color:${x === s.spx ? "#4fa3ff" : "#ffa028"}">${esc(x.name)}</td>
+      <td style="white-space:normal;text-align:left"><b>${esc(x.phase[0])}</b> <span class="dim">${esc(x.phase[1])}</span></td></tr>`).join("")}</table>
+    <div class="note" style="margin-top:4px">Jeder Punkt = eine Woche der letzten 2 Jahre im Zustandsraum: <b>Rendite 20 Tage</b> (links fällt, rechts steigt), <b>Schwankung</b> (vorne ruhig, hinten wild)
+    und <b>Höhe = Abstand zum Allzeithoch</b> (oben am Hoch, unten tief im Minus). Der Lichtpunkt fährt die Bahn nach, die große Kugel ist heute. Ruhige Bullenmärkte kreisen oben rechts vorne, Crashs stürzen nach hinten unten.</div>`;
+  spin($("#evo-c"), { yaw: -0.5, pitch: 0.45, zoom: 1.15, auto: true, paths: idx.map(x => [x.pts, x === s.spx ? "79,163,255" : "255,160,40", x.name]) }, drawEvo);
+}
+function drawEvo(c, st) {
+  const { g, proj } = cam(c, st), cl = v => Math.max(-1, Math.min(1, v));
+  const P = ([m, v, d]) => proj(cl(m / 0.12), cl(-1 + 2 * v / 0.45), 0.9 * (1 + Math.max(d, -0.4) / 0.4));
+  const zone = (x0, x1, y0, y1, col, txt) => {  // Bodenfelder: Marktphasen
+    const q = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => proj(x, y, 0));
+    g.fillStyle = col; g.beginPath(); q.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); g.closePath(); g.fill();
+    const m = proj((x0 + x1) / 2, (y0 + y1) / 2, 0); g.fillStyle = "rgba(255,255,255,0.35)"; g.font = "10px monospace"; g.fillText(txt, m[0] - txt.length * 3, m[1]);
+  };
+  const yq = -1 + 2 * 0.18 / 0.45;  // 18 % Schwankung = Grenze ruhig/volatil
+  zone(0, 1, -1, yq, "rgba(61,220,132,0.13)", "BULLE RUHIG"); zone(0, 1, yq, 1, "rgba(255,160,40,0.10)", "BULLE NERVÖS");
+  zone(-1, 0, -1, yq, "rgba(79,163,255,0.08)", "SCHWÄCHE"); zone(-1, 0, yq, 1, "rgba(255,77,77,0.13)", "ABSCHWUNG");
+  g.strokeStyle = "#333"; g.lineWidth = 1;  // Kasten-Kanten
+  [[-1, -1], [1, -1], [1, 1], [-1, 1]].forEach(([x, y]) => { const a = proj(x, y, 0), b = proj(x, y, 0.9); g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); });
+  g.fillStyle = "#8a8a8a"; g.font = "10px monospace";
+  [[proj(1.15, -1, 0), "+12 %"], [proj(-1.15, -1, 0), "−12 %"], [proj(0, -1.25, 0), "RENDITE 20T →"], [proj(1.1, 1, 0), "45 % VOLA"], [proj(1.1, -1, 0.05), "0 %"],
+   [proj(-1, -1, 0.95), "AM HOCH"], [proj(-1, -1, 0), "−40 %"]].forEach(([q, t]) => g.fillText(t, q[0] - 10, q[1] + 4));
+  const now = performance.now() / 1000;
+  st.paths.forEach(([pts, col, name], k) => {
+    const Q = pts.map(P), n = Q.length;
+    for (let i = 1; i < n; i++) { g.strokeStyle = `rgba(${col},${(0.12 + 0.88 * i / n).toFixed(2)})`; g.lineWidth = 1 + 1.5 * i / n;
+      g.beginPath(); g.moveTo(Q[i - 1][0], Q[i - 1][1]); g.lineTo(Q[i][0], Q[i][1]); g.stroke(); }
+    const t = ((now / 10 + k * 0.5) % 1) * (n - 1), a = Q[Math.floor(t)], b = Q[Math.min(n - 1, Math.floor(t) + 1)], f = t % 1;
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, 2.5, 0, 7); g.fill();
+    const h = Q[n - 1], fl = proj(...(([m, v]) => [cl(m / 0.12), cl(-1 + 2 * v / 0.45), 0])(pts[n - 1]));
+    g.setLineDash([3, 3]); g.strokeStyle = `rgba(${col},0.6)`; g.beginPath(); g.moveTo(h[0], h[1]); g.lineTo(fl[0], fl[1]); g.stroke(); g.setLineDash([]);
+    const r = 7 * (1 + 0.2 * Math.sin(now * 3)), gr = g.createRadialGradient(h[0], h[1], 0, h[0], h[1], r * 2.5);
+    gr.addColorStop(0, "#fff"); gr.addColorStop(0.3, `rgb(${col})`); gr.addColorStop(1, `rgba(${col},0)`);
+    g.fillStyle = gr; g.beginPath(); g.arc(h[0], h[1], r * 2.5, 0, 7); g.fill();
+    g.fillStyle = `rgb(${col})`; g.font = "bold 11px monospace"; g.fillText(name + " HEUTE", h[0] + 12, h[1] - 6 + k * 16);
+  });
+  g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText("MARKTZYKLUS 2 JAHRE · RENDITE × SCHWANKUNG × ABSTAND ZUM HOCH", 8, 14);
+}
+
 // US-Zinskurve als Gebirge: Zeit × Laufzeit × Rendite
 async function homeYields(run, fresh) {
   const y = await getJSON("/api/yields" + (fresh ? "?fresh=1" : ""));
@@ -456,27 +528,28 @@ function render(d) {
         ${tile("HEUTE", "var(--amber)", [["Eröffnung", v2(f.open)], ["Hoch", v2(f.day_high), "up"], ["Tief", v2(f.day_low), "down"], ["Vortag", v2(f.prev_close)], ["Volumen", nb(f.volume), "amber"]])}
         ${tile("BEWERTUNG", "var(--blue)", [["Börsenwert", big(d.market_cap)], ["KGV", v2(f.pe)], ["Fwd-KGV", v2(f.fpe)], ["PEG", v2(f.peg)], ["KBV", v2(f.pb)], ["Div.-Rendite", pp(d.dates?.div_yield)], ["Beta", v2(f.beta)]])}
         ${tile("AKTIEN", "#c050ff", [["Aktien", nb(f.shares)], ["Streubesitz", nb(f.float)], ["Insider", pp(f.insiders)], ["Institutionen", pp(f.institutions)], ["Leerverkauft", pp(f.short), "down"]])}
+        ${tile("52 WOCHEN", "var(--amber)", [["Hoch", v2(d.high52), "up"], ["Tief", v2(d.low52), "down"], ["Ø Volumen", nb(f.avg_volume), "blue"]])}
+        ${tile("PROFITABILITÄT", "var(--up)", [["Bruttomarge", pp(f.gross_margin), pos(f.gross_margin)], ["Op. Marge", pp(f.op_margin), pos(f.op_margin)], ["Nettomarge", pp(f.profit_margin), pos(f.profit_margin)], ["ROA", pp(f.roa), pos(f.roa)], ["ROE", pp(f.roe), pos(f.roe)]])}
+        ${tile("WACHSTUM", "var(--blue)", [["Umsatz", pp(f.rev_growth), pos(f.rev_growth)], ["Gewinn", pp(f.earn_growth), pos(f.earn_growth)]])}
       </div>
+      <div class="col">
       <div class="panel"><h2><span>KURS <span id="chart-info" class="dim"></span></span><span>${RANGES.map(([k, l]) =>
         `<button class="btn rbtn" id="r-${k}" onclick="setRange('${k}')">${l}</button>`).join("")}<button class="btn" id="ctype" onclick="chartType = chartType === 'candle' ? 'line' : 'candle'; localStorage.setItem('ctype', chartType); setRange(chartR)"></button></span></h2>
         <div class="body"><canvas id="chart" style="height:430px"></canvas></div></div>
+      <div class="panel tile"><h2>FIRMENPROFIL</h2><div class="body">${esc(f.summary || "Keine Beschreibung.")}</div></div>
+      ${tile("FIRMA", "var(--amber)", [["Land", esc(f.country || "n/a")], ["Branche", esc(d.industry || "n/a")], ["Mitarbeiter", f.employees ? f.employees.toLocaleString("de-DE") : na, "blue"],
+        ["Website", f.website ? `<a class="blue" href="${esc(f.website)}" target="_blank" rel="noopener">${esc(f.website.replace(/^https?:\/\//, ""))}</a>` : na]])}
+      </div>
       <div class="col">
         <div class="panel tile"><h2>SIGNAL</h2><div class="signal" style="padding:6px">
           <div class="word ${cls}">${d.signal}</div><div>SCORE <span class="amber big">${d.total ?? "n/a"}</span><span class="dim">/100</span></div>
           <div class="note" style="margin-top:4px">${d.reason}</div></div></div>
         ${entryTile(d)}
         ${tile("KURSZIELE ANALYSTEN", "#c050ff", [["Hoch", v2(f.target_high), "up"], ["Mittel", v2(f.target_mean), ud(f.target_mean, d.price)], ["Tief", v2(f.target_low), "down"], ["Analysten", f.analysts ?? na, "blue"], ["Empfehlung", esc((f.rec || "n/a").toUpperCase()), "amber"]])}
-        ${tile("52 WOCHEN", "var(--amber)", [["Hoch", v2(d.high52), "up"], ["Tief", v2(d.low52), "down"], ["Ø Volumen", nb(f.avg_volume), "blue"]])}
-        ${tile("PROFITABILITÄT", "var(--up)", [["Bruttomarge", pp(f.gross_margin), pos(f.gross_margin)], ["Op. Marge", pp(f.op_margin), pos(f.op_margin)], ["Nettomarge", pp(f.profit_margin), pos(f.profit_margin)], ["ROA", pp(f.roa), pos(f.roa)], ["ROE", pp(f.roe), pos(f.roe)]])}
-        ${tile("WACHSTUM", "var(--blue)", [["Umsatz", pp(f.rev_growth), pos(f.rev_growth)], ["Gewinn", pp(f.earn_growth), pos(f.earn_growth)]])}
       </div>
     </div>
     ${QROW}
-    <div class="ov2">
-      <div class="panel tile"><h2>FIRMENPROFIL</h2><div class="body">${esc(f.summary || "Keine Beschreibung.")}</div></div>
-      ${tile("FIRMA", "var(--amber)", [["Land", esc(f.country || "n/a")], ["Branche", esc(d.industry || "n/a")], ["Mitarbeiter", f.employees ? f.employees.toLocaleString("de-DE") : na, "blue"],
-        ["Website", f.website ? `<a class="blue" href="${esc(f.website)}" target="_blank" rel="noopener">${esc(f.website.replace(/^https?:\/\//, ""))}</a>` : na]])}
-    </div></div>
+    </div>
 
     <div class="tabc main" id="tc-an">
       <div class="panel span2"><h2>SCORE NACH BEREICH</h2><div class="body"><table>${scores}</table>

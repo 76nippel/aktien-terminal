@@ -392,6 +392,21 @@ def markets_route():
         return home_cached("markets", 60, lambda: MK.markets(dict(ex.map(one, MK.SYMBOLS))))
 
 
+@app.get("/api/marketstate")
+def marketstate_route():
+    """Volatilität (VIX, Schwankung S&P/DAX) und Marktzyklus-Bahn der letzten 2 Jahre, 15 Minuten gemerkt."""
+    def one(item):
+        k, sym = item
+        try:
+            return k, yf.Ticker(sym).history(period="2y")["Close"].dropna().to_numpy()
+        except Exception:
+            return k, None
+    def run():
+        with ThreadPoolExecutor(4) as ex:
+            return MK.market_state(dict(ex.map(one, MK.VOL_SYMS.items())))
+    return home_cached("marketstate", 15 * 60, run)
+
+
 @app.get("/api/yields")
 def yields_route():
     """US-Zinskurve der letzten 2 Jahre: Finanzministerium, sonst Yahoo (nur 4 Laufzeiten)."""
