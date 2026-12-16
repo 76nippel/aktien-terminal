@@ -1,4 +1,5 @@
 """Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000 (im Heim-WLAN auch unter PC-IP:5000)"""
+import datetime as dt
 import hmac
 import json
 import math
@@ -14,6 +15,7 @@ import yfinance as yf
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import analysis as A
+import backtest
 import paper
 
 app = Flask(__name__, static_folder="static")
@@ -67,7 +69,17 @@ def analyze(symbol):
     if request.args.get("fresh"):
         _cache.pop(symbol.upper(), None)
     data, status = analyze_cached(symbol)
+    if status == 200:
+        data = {**data, "peers": peers(data)}
     return jsonify(data), status
+
+
+def peers(d):
+    """Branchenvergleich: alle schon geladenen Aktien (Startseite, Watchlist, Klicks) aus demselben Sektor."""
+    if not d.get("sector"):
+        return []
+    return [{"symbol": x["symbol"], "name": x["name"], "total": x["total"], "signal": x["signal"], **x.get("ratios", {})}
+            for _, x, _ in list(_cache.values()) if x.get("sector") == d["sector"]]
 
 
 @app.get("/api/overview")
@@ -107,6 +119,7 @@ def _analyze_symbol(symbol):
     inc, bal, cf = safe(lambda: t.income_stmt), safe(lambda: t.balance_sheet), safe(lambda: t.cashflow)
     hist = safe(lambda: t.history(period="2y", auto_adjust=True))
     news = A.parse_news(safe(lambda: t.news))
+    cal = safe(lambda: t.calendar)
 
     q_metrics, q_table = A.quarterly(q_inc, q_bal, q_cf)
     blocks = {
@@ -134,7 +147,42 @@ def _analyze_symbol(symbol):
         "total": total, "signal": signal, "reason": reason,
         "scores": scores, "blocks": blocks,
         "quarters": q_table, "news": news, "chart": chart,
+        "dates": A.dividend_dates(info, cal, dt.date.today()),
+        "ratios": {"pe": info.get("trailingPE"), "fpe": info.get("forwardPE"), "ev_ebitda": info.get("enterpriseToEbitda"),
+                   "pb": info.get("priceToBook"), "sector_pe": A.SECTOR_PE.get(info.get("sector"))},
     }), 200
+
+
+def index_for(symbol):
+    return ("^GDAXI", "DAX") if symbol.upper().endswith((".DE", ".F")) else ("^GSPC", "S&P 500")
+
+
+_bt = {}
+
+
+@app.get("/api/backtest/<symbol>")
+def backtest_route(symbol):
+    symbol = symbol.upper()
+    hit = _bt.get(symbol)
+    if hit and time.time() - hit[0] < CACHE_SEC:
+        return jsonify(hit[1])
+    d, status = analyze_cached(symbol)
+    if status != 200:
+        return jsonify(d), status
+    try:
+        close = yf.Ticker(symbol).history(period="5y", auto_adjust=True)["Close"]
+        idx, idx_name = index_for(symbol)
+        try:
+            bench = yf.Ticker(idx).history(period="5y", auto_adjust=True)["Close"]
+        except Exception:
+            bench = None
+        out = clean({**backtest.run(close, d["scores"], bench), "bench_name": idx_name})
+    except Exception as e:
+        traceback.print_exc()
+        return jsonify({"error": f"Backtest fehlgeschlagen: {e}"}), 500
+    if not out.get("error"):
+        _bt[symbol] = (time.time(), out)
+    return jsonify(out)
 
 
 # ---------- Paper-Trading ----------
@@ -205,14 +253,35 @@ def paper_autostart():
         _paper_thread.start()
 
 
+_idx = {}
+
+
+def paper_out(s):
+    """Kontostand + Vergleich: was wären 1000 $ seit Start im S&P 500 bzw. DAX?"""
+    out = paper.summary(s)
+    out["bench"] = {}
+    for sym, name in (("^GSPC", "S&P 500"), ("^GDAXI", "DAX")):
+        hit = _idx.get(sym)
+        if not hit or time.time() - hit[0] > CACHE_SEC:
+            try:
+                h = yf.Ticker(sym).history(period="2y")["Close"].dropna()
+                hit = _idx[sym] = (time.time(), [(ts.timestamp() + 16 * 3600, float(c)) for ts, c in h.items()])  # ~Börsenschluss
+            except Exception:
+                continue
+        c = paper.bench_curve(s["curve"], hit[1])
+        if c:
+            out["bench"][name] = {"curve": c, "ret": c[-1] / paper.START - 1}
+    return clean(out)
+
+
 @app.get("/api/paper")
 def paper_get():
-    return jsonify(clean(paper.summary(paper_load())))
+    return jsonify(paper_out(paper_load()))
 
 
 @app.post("/api/paper/run")
 def paper_run_now():
-    return jsonify(clean(paper.summary(paper_run())))
+    return jsonify(paper_out(paper_run()))
 
 
 @app.post("/api/paper/reset")
@@ -220,7 +289,7 @@ def paper_reset():
     with _paper_lock:
         s = paper.new_state()
         PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
-    return jsonify(clean(paper.summary(s)))
+    return jsonify(paper_out(s))
 
 
 if __name__ == "__main__":
