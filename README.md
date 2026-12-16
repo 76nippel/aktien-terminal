@@ -10,7 +10,7 @@ Voraussetzung: Python 3.10+ (python.org, beim Installieren „Add to PATH" anhak
 
 Beim ersten Start werden die Pakete installiert, danach öffnet sich der Browser.
 Ticker eingeben (z.B. `AAPL`, `MSFT`, deutsche Aktien mit `.DE`: `SAP.DE`, `ALV.DE`) und Enter.
-`F2` legt die Aktie auf die Watchlist, `F5` lädt neu.
+Oben unter dem Eingabefeld ist eine Reiter-Leiste: STARTSEITE, ANALYSE, QUANT 3D, PAPER-TRADING, + WATCHLIST und NEU LADEN. Alles geht per Klick oder Finger, die roten Kürzel (ESC, F2, F4, F5, F6) sind nur die Tastenkürzel dazu.
 
 ## Startseite
 Beim Öffnen zeigt das Terminal drei Tabellen: links **KAUFEN**, Mitte **BEOBACHTEN**, rechts **NICHT KAUFEN**.
