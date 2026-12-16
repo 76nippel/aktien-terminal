@@ -1,0 +1,23 @@
+name: diag
+on: push
+jobs:
+  d:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q "yfinance>=0.2.50" pandas
+      - run: |
+          python - <<'P'
+          import yfinance as yf, traceback
+          print("yf", yf.__version__)
+          t = yf.Ticker("AAPL")
+          for name, fn in [("info", lambda: {k: t.info.get(k) for k in ("currentPrice","regularMarketPrice","trailingPE","sector")}),
+                           ("fast_info", lambda: t.fast_info["lastPrice"]),
+                           ("history", lambda: len(t.history(period="1mo"))),
+                           ("q_inc", lambda: t.quarterly_income_stmt.shape),
+                           ("news", lambda: len(t.news or [])),
+                           ("calendar", lambda: t.calendar)]:
+              try: print(name, "->", fn())
+              except Exception as e: print(name, "FEHLER", repr(e)[:300])
+          P
