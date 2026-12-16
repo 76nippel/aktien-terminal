@@ -1,5 +1,6 @@
 """Lokales Aktien-Terminal. Start: python app.py  ->  http://127.0.0.1:5000 (im Heim-WLAN auch unter PC-IP:5000)"""
 import hmac
+import json
 import math
 import os
 import socket
@@ -7,12 +8,13 @@ import time
 import traceback
 import webbrowser
 from pathlib import Path
-from threading import Timer
+from threading import Lock, Thread, Timer
 
 import yfinance as yf
 from flask import Flask, Response, jsonify, request, send_from_directory
 
 import analysis as A
+import paper
 
 app = Flask(__name__, static_folder="static")
 
@@ -133,6 +135,92 @@ def _analyze_symbol(symbol):
         "scores": scores, "blocks": blocks,
         "quarters": q_table, "news": news, "chart": chart,
     }), 200
+
+
+# ---------- Paper-Trading ----------
+PAPER_FILE = Path(__file__).with_name("paper_konto.json")
+_paper_lock = Lock()
+_fx = {}
+
+
+def fx_usd(cur):
+    """1 Einheit Währung = x USD, 1h gemerkt. GBp/ILA (Pence/Agorot) sind 1/100."""
+    if not cur or cur == "USD":
+        return 1.0
+    base, div = (cur.upper(), 100) if cur in ("GBp", "ILA", "ZAc") else (cur, 1)
+    hit = _fx.get(base)
+    if not hit or time.time() - hit[0] > CACHE_SEC:
+        h = yf.Ticker(f"{base}USD=X").history(period="5d")
+        hit = _fx[base] = (time.time(), float(h["Close"].dropna().iloc[-1]))
+    return hit[1] / div
+
+
+def paper_load():
+    try:
+        return json.loads(PAPER_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return paper.new_state()
+
+
+def paper_run():
+    """Alle Startseiten-Aktien bewerten, dann einen Handelsdurchlauf machen und speichern."""
+    with _paper_lock:
+        s = paper_load()
+        lines = Path(__file__).with_name("startseite.txt").read_text(encoding="utf-8").splitlines()
+        syms = list(dict.fromkeys(l.split("#")[0].strip().upper() for l in lines if l.split("#")[0].strip()))
+        quotes = {}
+        for sym in dict.fromkeys(syms + list(s["positions"])):  # offene Positionen immer mit bewerten
+            d, status = analyze_cached(sym)
+            if status != 200 or not d.get("price") or not d.get("signal"):
+                continue
+            try:
+                quotes[sym] = paper.quote_from_analysis(d, fx_usd(d.get("currency")))
+            except Exception:  # Wechselkurs fehlt: Aktie diesmal auslassen
+                traceback.print_exc()
+        paper.step(s, quotes)
+        PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
+        return s
+
+
+def _paper_loop():
+    time.sleep(60)
+    while True:
+        s = paper_load()
+        if not s["last_run"] or time.time() - s["last_run"] > 55 * 60:  # etwa stündlich handeln
+            try:
+                paper_run()
+            except Exception:
+                traceback.print_exc()
+        time.sleep(300)
+
+
+_paper_thread = None
+
+
+@app.before_request
+def paper_autostart():
+    global _paper_thread
+    if _paper_thread is None and not app.testing:
+        _paper_thread = Thread(target=_paper_loop, daemon=True)
+        _paper_thread.start()
+
+
+@app.get("/api/paper")
+def paper_get():
+    return jsonify(clean(paper.summary(paper_load())))
+
+
+@app.post("/api/paper/run")
+def paper_run_now():
+    return jsonify(clean(paper.summary(paper_run())))
+
+
+@app.post("/api/paper/reset")
+def paper_reset():
+    with _paper_lock:
+        s = paper.new_state()
+        PAPER_FILE.write_text(json.dumps(s), encoding="utf-8")
+    return jsonify(clean(paper.summary(s)))
 
 
 if __name__ == "__main__":
