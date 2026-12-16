@@ -208,3 +208,21 @@ FakeTicker.history_metadata = {"regularMarketPrice": 101.25, "regularMarketTime"
 j = c.get("/api/chart/test?r=live").get_json()
 assert j == {"p": 101.25, "t": 1765900000}, j
 print("OK Kurs-Chart", len(appmod.RANGES), "Zeitraeume + live")
+
+# Quant-Grafiken: Volatilitäts-Oberfläche, Monte-Carlo, Korrelations-Netz
+import quantgraphs as QG
+ch = lambda iv: (pd.DataFrame({"strike": [80, 90, 100, 110, 120], "impliedVolatility": iv}),) * 2
+vs = QG.vol_surface(100, [(30, *ch([.4, .3, .25, .22, .24])), (90, *ch([.35, .28, .24, .22, .23]))])
+assert vs["days"] == [30, 90] and len(vs["iv"][0]) == len(QG.MONEY) and abs(vs["atm"][0] - 0.25) < 1e-9 and vs["iv"][0][0] == 0.4
+assert QG.vol_surface(100, [])["error"]
+mc = QG.monte_carlo(70 * np.exp(np.cumsum(np.random.default_rng(1).normal(0.0005, 0.015, 300))))
+assert len(mc["bands"]) == 5 and len(mc["bands"][0]) == 126 and all(a <= b for a, b in zip(mc["bands"][0], mc["bands"][4]))
+assert 0 <= mc["p_up"] <= 1 and 0 < mc["var95"] < 1 and QG.monte_carlo([1.0] * 10)["error"]
+base = np.random.default_rng(2).normal(0, 0.01, (250, 1))
+rets = np.hstack([base + np.random.default_rng(i + 10).normal(0, 0.01 * (i + 1), (250, 1)) for i in range(6)])
+cn = QG.corr_net(pd.DataFrame(100 * np.exp(np.cumsum(rets, 0)), columns=list("ABCDEF")), "A")
+assert len(cn["pos"]) == 6 and len(cn["pos"][0]) == 3 and cn["nearest"][0]["symbol"] == "B" and max(map(abs, sum(cn["pos"], []))) <= 1
+c = appmod.app.test_client()
+assert c.get("/api/montecarlo/test").status_code == 200 and c.get("/api/corrnet/test").get_json()["me"] == "TEST"
+assert c.get("/api/volsurface/test").status_code in (404, 500)  # Fake-Ticker hat keine Optionen
+print("OK Quant-Grafiken", round(mc["p_up"], 2), cn["nearest"][0])

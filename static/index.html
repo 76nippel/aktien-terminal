@@ -63,6 +63,8 @@
   .tabs span:hover { color:var(--text); } .tabs span.on { color:var(--amber); border-bottom-color:var(--amber); }
   .ov { display:grid; gap:4px; grid-template-columns:200px minmax(0,1fr) 200px; padding:0 4px; }
   .ov .col { display:grid; gap:4px; align-content:start; }
+  .qrow { display:grid; gap:4px; grid-template-columns:repeat(3,minmax(0,1fr)); padding:4px 4px 0; }
+  @media (max-width:1100px) { .qrow { grid-template-columns:minmax(0,1fr); } }
   .ov2 { display:grid; gap:4px; grid-template-columns:minmax(0,2fr) minmax(0,1fr); padding:4px; }
   .tabc.main { padding:0 4px; }
   .tile td { padding:2px 2px; } .tile tr:nth-child(even) td { background:none; }
@@ -241,6 +243,11 @@ function render(d) {
         ${tile("WACHSTUM", "var(--blue)", [["Umsatz", pp(f.rev_growth), pos(f.rev_growth)], ["Gewinn", pp(f.earn_growth), pos(f.earn_growth)]])}
       </div>
     </div>
+    <div class="qrow">
+      <div class="panel"><h2>VOLATILITÄTS-OBERFLÄCHE 3D <span class="dim">aus Optionspreisen</span></h2><div class="body" id="qg-vol"><div id="msg">LADE …</div></div></div>
+      <div class="panel"><h2>MONTE-CARLO 6 MONATE <span class="dim">2000 simulierte Kurspfade</span></h2><div class="body" id="qg-mc"><div id="msg">LADE …</div></div></div>
+      <div class="panel"><h2>KORRELATIONS-NETZ 3D <span class="dim">ähnliche Aktien liegen nah</span></h2><div class="body" id="qg-net"><div id="msg">LADE … (lädt ein Jahr Kurse von ~30 Aktien)</div></div></div>
+    </div>
     <div class="ov2">
       <div class="panel tile"><h2>FIRMENPROFIL</h2><div class="body">${esc(f.summary || "Keine Beschreibung.")}</div></div>
       ${tile("FIRMA", "var(--amber)", [["Land", esc(f.country || "n/a")], ["Branche", esc(d.industry || "n/a")], ["Mitarbeiter", f.employees ? f.employees.toLocaleString("de-DE") : na, "blue"],
@@ -264,7 +271,7 @@ function render(d) {
   </div>
   <div class="panel eq-right" id="q3side"><h2>MIKROSTRUKTUR 3D</h2><div id="msg">LADE 3D-MODELL …</div></div>
   </div>`;
-  tab(curTab); q3side(d);
+  tab(curTab); q3side(d); qgraphs(d);
   ticks = []; setRange(chartR);
 }
 
@@ -606,7 +613,23 @@ function q3facts(d, short) {
     <div class="note" style="margin-top:4px">Maus über eine Zeile zeigt die Erklärung.</div>
     <div style="margin-top:10px;border-top:1px solid var(--line);padding-top:6px"><div class="amber">LESART</div>${read}</div>`;
 }
-function q3start(d) { q3 = { d, mode: "surface", yaw: -0.7, pitch: 0.55, zoom: 1, auto: true }; q3btn(); q3events($("#q3")); q3loop(q3); }
+function q3start(d) {
+  if (q3) q3.dead = true;
+  const P0 = d.prices[0], P1 = d.prices[d.prices.length - 1], Yp = p => -1 + 2 * (p - P0) / (P1 - P0);
+  q3 = { d, mode: "surface", yaw: -0.7, pitch: 0.55, zoom: 1, auto: true,
+    grid: () => d[q3.mode], signed: () => q3.mode === "flow", xl: d.sessions.map(s => s.slice(5)), yl: d.prices.map(p => p.toFixed(2)),
+    title: () => q3.mode === "flow" ? "ORDER-FLOW: grün = Kaufdruck, rot = Verkaufsdruck" : "VOLUMEN JE PREISSTUFE UND TAG",
+    overlay: (g, proj, X, zv) => {  // POC-Linie am Boden und VWAP-Pfad über der Fläche
+      const ny = d.prices.length, poc = Yp(d.metrics.poc); let a = proj(-1, poc, 0), b = proj(1, poc, 0);
+      g.setLineDash([6, 4]); g.strokeStyle = "#ffa028"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
+      g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath();
+      d.session_vwap.forEach((p, i) => {
+        const j = Math.max(0, Math.min(ny - 1, Math.round((p - P0) / (P1 - P0) * (ny - 1))));
+        const q = proj(X(i), Yp(p), Math.max(0, zv(i, j)) + 0.03); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]);
+      }); g.stroke();
+    } };
+  q3btn(); spin($("#q3"), q3, draw3D);
+}
 async function q3side(a) {  // 3D-Modell rechts neben der Aktien-Analyse
   let d;
   try { d = await (await fetch("/api/micro/" + encodeURIComponent(a.symbol))).json(); } catch (e) { d = { error: e.message }; }
@@ -617,30 +640,44 @@ async function q3side(a) {  // 3D-Modell rechts neben der Aktien-Analyse
   q3start(d);
 }
 function q3btn() { $("#q3-vol").style.background = q3.mode === "surface" ? "#3a2808" : ""; $("#q3-flow").style.background = q3.mode === "flow" ? "#3a2808" : ""; }
-function q3events(c) {
+function spin(c, st, draw) {  // 3D-Grafik: ziehen dreht, Mausrad/zwei Finger zoomen, läuft bis die Grafik verschwindet
   const pts = new Map(); let pinch = 0;
-  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); q3.auto = false; });
+  c.addEventListener("pointerdown", e => { c.setPointerCapture(e.pointerId); pts.set(e.pointerId, [e.clientX, e.clientY]); st.auto = false; });
   c.addEventListener("pointerup", e => { pts.delete(e.pointerId); pinch = 0; });
   c.addEventListener("pointercancel", e => { pts.delete(e.pointerId); pinch = 0; });
   c.addEventListener("pointermove", e => {
     const old = pts.get(e.pointerId); if (!old) return;
     pts.set(e.pointerId, [e.clientX, e.clientY]);
-    if (pts.size === 2) {  // zwei Finger: zoomen
+    if (pts.size === 2) {
       const [a, b] = [...pts.values()], dist = Math.hypot(a[0] - b[0], a[1] - b[1]);
-      if (pinch) q3.zoom = Math.min(3, Math.max(0.5, q3.zoom * dist / pinch));
+      if (pinch) st.zoom = Math.min(3, Math.max(0.5, st.zoom * dist / pinch));
       pinch = dist; return;
     }
-    q3.yaw += (e.clientX - old[0]) * 0.008;
-    q3.pitch = Math.min(1.45, Math.max(0.05, q3.pitch + (e.clientY - old[1]) * 0.006));
+    st.yaw += (e.clientX - old[0]) * 0.008;
+    st.pitch = Math.min(1.45, Math.max(0.05, st.pitch + (e.clientY - old[1]) * 0.006));
   });
-  c.addEventListener("wheel", e => { e.preventDefault(); q3.zoom = Math.min(3, Math.max(0.5, q3.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
+  c.addEventListener("wheel", e => { e.preventDefault(); st.zoom = Math.min(3, Math.max(0.5, st.zoom * (e.deltaY < 0 ? 1.1 : 0.9))); }, { passive: false });
+  const loop = () => {
+    if (!c.isConnected || st.dead) return;
+    if (st.auto) st.yaw += 0.003;
+    if (c.clientWidth) draw(c, st);  // versteckter Reiter: nichts zeichnen
+    requestAnimationFrame(loop);
+  };
+  loop();
 }
-function q3loop(st) {
-  const c = $("#q3");
-  if (!c || q3 !== st) return;  // Ansicht verlassen oder neu geladen: diese Animation endet
-  if (st.auto) st.yaw += 0.003;
-  draw3D(c, st);
-  requestAnimationFrame(() => q3loop(st));
+function cam(c, st) {  // leert die Fläche und liefert die Projektion 3D -> Bildschirm
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
+  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
+  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
+  const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
+  const S = Math.min(w / 3.4, h * 0.36) * st.zoom;  // Ecken ragen beim Drehen bis √2 hinaus
+  const proj = (x, y, z) => {
+    const xr = x * cy - y * sy, yr = x * sy + y * cy;
+    const depth = yr * cp - z * sp, up = yr * sp + z * cp, f = 4 / (4 + depth);
+    return [w / 2 + xr * S * f, h * 0.55 - up * S * f, depth, f];
+  };
+  return { g, w, h, proj };
 }
 const VOLCOL = [[0, [8, 20, 40]], [0.15, [15, 70, 130]], [0.35, [30, 150, 200]], [0.55, [61, 220, 132]], [0.78, [255, 160, 40]], [1, [255, 245, 210]]];
 function ramp(t) {
@@ -650,25 +687,13 @@ function ramp(t) {
   }
   return VOLCOL[VOLCOL.length - 1][1];
 }
-function draw3D(c, st) {
-  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight;
-  if (c.width !== w * dpr || c.height !== h * dpr) { c.width = w * dpr; c.height = h * dpr; }
-  const g = c.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.fillStyle = "#000"; g.fillRect(0, 0, w, h);
-  const d = st.d, Z = d[st.mode], nx = Z.length, ny = Z[0].length, flow = st.mode === "flow";
-  const zmax = Math.max(1, ...Z.flat().map(Math.abs)), H = 0.9;
-  const P0 = d.prices[0], P1 = d.prices[ny - 1];
-  const X = i => nx === 1 ? 0 : -1 + 2 * i / (nx - 1), Y = j => -1 + 2 * j / (ny - 1), Yp = p => -1 + 2 * (p - P0) / (P1 - P0);
-  const cy = Math.cos(st.yaw), sy = Math.sin(st.yaw), cp = Math.cos(st.pitch), sp = Math.sin(st.pitch);
-  const S = Math.min(w / 3.4, h * 0.36) * st.zoom;  // Ecken ragen beim Drehen bis √2 hinaus
-  const proj = (x, y, z) => {
-    const xr = x * cy - y * sy, yr = x * sy + y * cy;
-    const depth = yr * cp - z * sp, up = yr * sp + z * cp, f = 4 / (4 + depth);
-    return [w / 2 + xr * S * f, h * 0.55 - up * S * f, depth];
-  };
-  const zv = (i, j) => Z[i][j] / zmax * H;
-  // Boden-Raster
-  g.strokeStyle = "#1d1d1d"; g.lineWidth = 1;
+function draw3D(c, st) {  // Fläche über einem Raster: st.grid() [x][y], Beschriftung st.xl / st.yl, Extras in st.overlay
+  const { g, proj } = cam(c, st);
+  const Z = st.grid(), nx = Z.length, ny = Z[0].length, signed = st.signed?.(), H = 0.9;
+  const flat = Z.flat(), zmax = Math.max(...flat.map(Math.abs)) || 1, zmin = signed ? 0 : Math.min(...flat), span = Math.max(...flat) - zmin || 1;
+  const zv = signed ? (i, j) => Z[i][j] / zmax * H : (i, j) => (Z[i][j] - zmin) / span * H;  // ohne Vorzeichen: tiefster Wert = Boden
+  const X = i => nx === 1 ? 0 : -1 + 2 * i / (nx - 1), Y = j => -1 + 2 * j / (ny - 1);
+  g.strokeStyle = "#1d1d1d"; g.lineWidth = 1;  // Boden-Raster
   for (let k = 0; k <= 10; k++) {
     const t = -1 + k / 5; let a = proj(t, -1, 0), b = proj(t, 1, 0);
     g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
@@ -683,7 +708,7 @@ function draw3D(c, st) {
     const n = [-uz * vy, -ux * vz, ux * vy], nl = Math.hypot(...n) || 1;
     const shade = 0.55 + 0.45 * Math.max(0, (n[0] * L[0] + n[1] * L[1] + n[2] * L[2]) / nl);
     const zm = (v[0][2] + v[1][2] + v[2][2] + v[3][2]) / 4 / H;
-    const base = flow ? (zm >= 0 ? [61, 220, 132] : [255, 77, 77]).map(x => 18 + (x - 18) * Math.min(1, Math.abs(zm) * 1.6)) : ramp(Math.min(1, Math.sqrt(Math.max(0, zm))));
+    const base = signed ? (zm >= 0 ? [61, 220, 132] : [255, 77, 77]).map(x => 18 + (x - 18) * Math.min(1, Math.abs(zm) * 1.6)) : ramp(Math.min(1, Math.sqrt(Math.max(0, zm))));
     quads.push([pr, pr.reduce((s, q) => s + q[2], 0) / 4, base.map(x => Math.round(x * shade))]);
   }
   quads.sort((a, b) => b[1] - a[1]);
@@ -693,20 +718,88 @@ function draw3D(c, st) {
     for (let k = 1; k < 4; k++) g.lineTo(pr[k][0], pr[k][1]);
     g.closePath(); g.fill(); g.stroke();
   }
-  // POC-Linie am Boden und VWAP-Pfad über der Fläche
-  const poc = Yp(d.metrics.poc); let a = proj(-1, poc, 0), b = proj(1, poc, 0);
-  g.setLineDash([6, 4]); g.strokeStyle = "#ffa028"; g.lineWidth = 1.5; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
-  g.strokeStyle = "#fff"; g.lineWidth = 2; g.beginPath();
-  d.session_vwap.forEach((p, i) => {
-    const j = Math.max(0, Math.min(ny - 1, Math.round((p - P0) / (P1 - P0) * (ny - 1))));
-    const q = proj(X(i), Yp(p), Math.max(0, zv(i, j)) + 0.03); i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1]);
-  }); g.stroke();
-  // Achsen-Beschriftung
-  g.font = "10px monospace"; g.fillStyle = "#8a8a8a";
-  for (let k = 0; k <= 4; k++) { const j = Math.round(k * (ny - 1) / 4), q = proj(-1.08, Y(j), 0); g.fillText(d.prices[j].toFixed(2), q[0] - 30, q[1]); }
-  [0, Math.floor(nx / 2), nx - 1].forEach(i => { const q = proj(X(i), -1.12, 0); g.fillText(d.sessions[i].slice(5), q[0] - 14, q[1] + 10); });
-  g.fillStyle = "#ffa028"; g.font = "11px monospace";
-  g.fillText(flow ? "ORDER-FLOW: grün = Kaufdruck, rot = Verkaufsdruck" : "VOLUMEN JE PREISSTUFE UND TAG", 8, 14);
+  st.overlay?.(g, proj, X, zv);
+  g.font = "10px monospace"; g.fillStyle = "#8a8a8a";  // Achsen-Beschriftung
+  for (let k = 0; k <= 4; k++) { const j = Math.round(k * (ny - 1) / 4), q = proj(-1.08, Y(j), 0); g.fillText(st.yl[j], q[0] - 30, q[1]); }
+  [0, Math.floor(nx / 2), nx - 1].forEach(i => { const q = proj(X(i), -1.12, 0); g.fillText(st.xl[i], q[0] - 14, q[1] + 10); });
+  g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText(st.title(), 8, 14);
+}
+
+// Quant-Grafiken unter dem Kurs-Chart: Volatilitäts-Oberfläche, Monte-Carlo-Fächer, Korrelations-Netz
+async function qgraphs(a) {
+  const get = async url => { try { return await (await fetch(url)).json(); } catch (e) { return { error: e.message }; } };
+  const show = (id, html) => { if (current === a) $(id).innerHTML = html; return current === a; };
+  const S = encodeURIComponent(a.symbol), pc = v => (v * 100).toFixed(1) + "%";
+  get("/api/volsurface/" + S).then(v => {
+    if (v.error) return show("#qg-vol", `<div class="note" style="padding:20px">${esc(v.error)}</div>`);
+    const skew = v.iv[0][0] - v.iv[0][v.money.length - 1];
+    if (!show("#qg-vol", `<canvas id="qg-vol-c" style="height:340px;cursor:grab;touch-action:none"></canvas>
+      <div class="note">Achsen: Restlaufzeit (Tage) → Strike in % vom Kurs → implizite Volatilität. Hoch = Markt erwartet starke Schwankung.</div>
+      <table style="margin-top:4px"><tr><td>Erwartete Vola am Geld, ${v.days[0]} Tage</td><td class="amber">${pc(v.atm[0])}</td></tr>
+      <tr><td>… ${v.days[v.days.length - 1]} Tage</td><td>${pc(v.atm[v.atm.length - 1])}</td></tr>
+      <tr title="Puts 30 % unter dem Kurs minus Calls 30 % darüber, nächster Termin"><td>Skew (Crash-Absicherung)</td><td class="${skew > 0.1 ? "down" : ""}">${(skew * 100).toFixed(1)} Pkt</td></tr></table>`)) return;
+    spin($("#qg-vol-c"), { yaw: -2.3, pitch: 0.5, zoom: 1, auto: true, grid: () => v.iv, xl: v.days.map(d => d + "T"),
+      yl: v.money.map(m => (m * 100).toFixed(0) + "%"), title: () => "IMPLIZITE VOLA JE LAUFZEIT UND STRIKE" }, draw3D);
+  });
+  get("/api/montecarlo/" + S).then(m => {
+    if (m.error) return show("#qg-mc", `<div class="note" style="padding:20px">${esc(m.error)}</div>`);
+    if (!show("#qg-mc", `<canvas id="qg-mc-c" style="height:340px"></canvas>
+      <div class="note">Grau = vergangene 6 Monate. Fächer: dunkel 25–75 %, hell 5–95 % der Pfade, Linie = Median. Annahme: Rendite und Schwankung wie im letzten Jahr.</div>
+      <table style="margin-top:4px"><tr><td>Wahrscheinlichkeit höher als heute</td><td class="${m.p_up >= 0.5 ? "up" : "down"}">${pc(m.p_up)}</td></tr>
+      <tr><td>Median in 6 Monaten</td><td class="amber">${m.median.toFixed(2)}</td></tr>
+      <tr title="In 5 % der Pfade ist der Verlust mindestens so groß"><td>Value at Risk 95 %</td><td class="down">−${pc(m.var95)}</td></tr></table>`)) return;
+    const c = $("#qg-mc-c"); new ResizeObserver(() => drawFan(c, m, a.chart.slice(-126).map(p => p.c))).observe(c);
+  });
+  get(`/api/corrnet/${S}?extra=${encodeURIComponent(Object.keys(WL()).join(","))}`).then(n => {
+    if (n.error) return show("#qg-net", `<div class="note" style="padding:20px">${esc(n.error)}</div>`);
+    const li = x => x.map(p => `<span class="amber" style="cursor:pointer" onclick="load('${esc(p.symbol)}')">${esc(p.symbol)}</span> ${p.corr.toFixed(2)}`).join(" · ");
+    if (!show("#qg-net", `<canvas id="qg-net-c" style="height:340px;cursor:grab;touch-action:none"></canvas>
+      <div class="note">Kugeln = Aktien (orange = diese, blau = Deutschland, grün = USA). Linien = Korrelation über 0,6 im letzten Jahr.</div>
+      <table style="margin-top:4px"><tr><td>Läuft am ähnlichsten</td><td style="white-space:normal">${li(n.nearest.slice(0, 3))}</td></tr>
+      <tr><td>Beste Streuung</td><td style="white-space:normal">${li(n.farthest)}</td></tr></table>`)) return;
+    spin($("#qg-net-c"), { yaw: 0.4, pitch: 0.35, zoom: 1, auto: true, n }, drawNet);
+  });
+}
+function drawNet(c, st) {
+  const { g, proj } = cam(c, st), n = st.n, P = n.pos.map(p => proj(p[0] * 1.2, p[1] * 1.2, p[2] * 0.9)), me = n.symbols.indexOf(n.me);
+  for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) {
+    const r = n.corr[i][j]; if (r < 0.6) continue;
+    g.strokeStyle = i === me || j === me ? `rgba(255,160,40,${r})` : `rgba(120,140,160,${(r - 0.5) * 0.8})`;
+    g.lineWidth = i === me || j === me ? 1.5 : 1; g.beginPath(); g.moveTo(P[i][0], P[i][1]); g.lineTo(P[j][0], P[j][1]); g.stroke();
+  }
+  const key = new Set([n.me, ...n.nearest.map(x => x.symbol), ...n.farthest.map(x => x.symbol)]);
+  P.map((p, i) => [p, i]).sort((a, b) => b[0][2] - a[0][2]).forEach(([p, i]) => {  // hinten zuerst
+    const s = n.symbols[i], col = i === me ? "255,160,40" : /\.(DE|F)$/.test(s) ? "79,163,255" : s.includes(".") ? "160,160,160" : "61,220,132";
+    const r = (i === me ? 11 : 7) * p[3], gr = g.createRadialGradient(p[0] - r / 3, p[1] - r / 3, r / 5, p[0], p[1], r);
+    gr.addColorStop(0, "#fff"); gr.addColorStop(0.35, `rgb(${col})`); gr.addColorStop(1, `rgba(${col},0.25)`);
+    g.fillStyle = gr; g.beginPath(); g.arc(p[0], p[1], r, 0, 7); g.fill();
+    g.fillStyle = i === me ? "#ffa028" : key.has(s) ? "#ccc" : "#555"; g.font = (i === me ? "bold 12px" : key.has(s) ? "10px" : "9px") + " monospace"; g.fillText(s, p[0] + r + 2, p[1] + 3);
+  });
+  g.fillStyle = "#ffa028"; g.font = "11px monospace"; g.fillText("KORRELATION 1 JAHR, TAGESRENDITEN", 8, 14);
+}
+function drawFan(c, m, past) {
+  const dpr = window.devicePixelRatio || 1, w = c.clientWidth, h = c.clientHeight; if (!w) return;
+  c.width = w * dpr; c.height = h * dpr;
+  const g = c.getContext("2d"); g.scale(dpr, dpr);
+  const all = past.concat(m.bands[0], m.bands[4]), min = Math.min(...all), max = Math.max(...all), pad = 46, n = past.length + m.days;
+  const X = i => pad + i * (w - pad - 4) / (n - 1), Y = v => 18 + (h - 36) * (1 - (v - min) / (max - min || 1)), off = past.length - 1;
+  g.strokeStyle = "#222"; g.fillStyle = "#8a8a8a"; g.font = "10px monospace";
+  for (let k = 0; k <= 4; k++) { const v = min + (max - min) * k / 4; g.beginPath(); g.moveTo(pad, Y(v)); g.lineTo(w, Y(v)); g.stroke(); g.fillText(v.toFixed(max - min < 20 ? 2 : 0), 0, Y(v) + 3); }
+  g.fillText("heute", X(off) - 14, h - 4); g.fillText("+6 Monate", w - 62, h - 4);
+  const band = (lo, hi, col) => {
+    g.fillStyle = col; g.beginPath(); g.moveTo(X(off), Y(m.s0));
+    hi.forEach((v, i) => g.lineTo(X(off + 1 + i), Y(v))); lo.slice().reverse().forEach((v, i) => g.lineTo(X(off + lo.length - i), Y(v)));
+    g.closePath(); g.fill();
+  };
+  band(m.bands[0], m.bands[4], "rgba(255,160,40,0.13)"); band(m.bands[1], m.bands[3], "rgba(255,160,40,0.28)");
+  g.lineWidth = 0.6; m.samples.forEach(p => {
+    g.strokeStyle = p[p.length - 1] >= m.s0 ? "rgba(61,220,132,0.22)" : "rgba(255,77,77,0.22)";
+    g.beginPath(); g.moveTo(X(off), Y(m.s0)); p.forEach((v, i) => g.lineTo(X(off + 1 + i), Y(v))); g.stroke();
+  });
+  const line = (vals, start, col, lw) => { g.strokeStyle = col; g.lineWidth = lw; g.beginPath(); vals.forEach((v, i) => i ? g.lineTo(X(start + i), Y(v)) : g.moveTo(X(start + i), Y(v))); g.stroke(); };
+  line(past, 0, "#8a8a8a", 1.3); line([m.s0].concat(m.bands[2]), off, "#ffa028", 2);
+  g.setLineDash([4, 4]); g.strokeStyle = "#555"; g.lineWidth = 1; g.beginPath(); g.moveTo(pad, Y(m.s0)); g.lineTo(w, Y(m.s0)); g.stroke(); g.setLineDash([]);
+  g.strokeStyle = "#444"; g.beginPath(); g.moveTo(X(off), 10); g.lineTo(X(off), h - 16); g.stroke();
 }
 
 $("#cmd").addEventListener("keydown", e => { if (e.key === "Enter") { current?.quant ? quantView(e.target.value) : load(e.target.value); e.target.select(); } });
