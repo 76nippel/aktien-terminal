@@ -167,7 +167,7 @@ def _analyze_symbol(symbol):
 
 # Zeitraum -> (Yahoo-Periode, Balkenbreite, Cache-Sekunden). Yahoo liefert höchstens 1-Minuten-Balken.
 RANGES = {"1d": ("1d", "1m", 20), "5d": ("5d", "5m", 60), "1mo": ("1mo", "30m", 300), "6mo": ("6mo", "1d", 3600),
-          "1y": ("1y", "1d", 3600), "5y": ("5y", "1wk", 3600), "max": ("max", "1mo", 3600)}
+          "1y": ("1y", "1d", 3600), "2y": ("2y", "1d", 3600), "5y": ("5y", "1wk", 3600), "max": ("max", "1mo", 3600)}
 _charts = {}
 
 
@@ -191,10 +191,12 @@ def chart_route(symbol):
                    "t": meta.get("regularMarketTime") or int(h.index[-1].timestamp())}
         else:
             period, interval, _ = RANGES[r]
-            h = t.history(period=period, interval=interval, auto_adjust=True)["Close"].dropna()
-            if h.empty:
+            h = t.history(period=period, interval=interval, auto_adjust=True)
+            h = h[["Open", "High", "Low", "Close"]].dropna() if h is not None and not h.empty else None
+            if h is None or h.empty:
                 return jsonify({"error": f"Keine Kursdaten für {symbol} ({r})"}), 404
-            out = {"pts": [{"t": int(ts.timestamp()), "c": float(c)} for ts, c in h.items()], "intraday": interval[-1] == "m"}
+            out = {"pts": [{"t": int(ts.timestamp()), "o": float(o), "h": float(hi), "l": float(lo), "c": float(c)}
+                           for ts, o, hi, lo, c in h.itertuples()], "intraday": interval[-1] == "m"}
     except Exception as e:
         traceback.print_exc()
         return jsonify({"error": f"{symbol}: {e}"}), 500
