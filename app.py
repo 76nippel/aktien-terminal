@@ -4,7 +4,6 @@ import hmac
 import json
 import math
 import os
-import resource
 import socket
 import time
 import traceback
@@ -34,7 +33,11 @@ PASSWORT = os.environ.get("APP_PASSWORT")  # nur online gesetzt (Render); lokal 
 @app.get("/ping")
 def ping():
     """Fuer den Weckdienst: haelt den Gratis-Server bei Render wach. Ohne Passwort, daher nur Zaehler, keine Daten."""
-    mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+    try:
+        import resource  # gibt es nur auf Linux/Mac, nicht auf Windows
+        mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
+    except ImportError:
+        mb = "-"
     return (f"ok vorgeladen={len(_cache)}/{len(warm_symbols())} laeuft_seit={int(time.time() - _START) // 60}min "
             f"speicher={mb}MB daten_alter={int(time.time() - _daten_t[0]) // 60 if _daten_t[0] else '-'}min letzter_fehler={_last_err[0][:150]}")
 
