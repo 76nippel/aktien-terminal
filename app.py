@@ -36,7 +36,7 @@ def ping():
     """Fuer den Weckdienst: haelt den Gratis-Server bei Render wach. Ohne Passwort, daher nur Zaehler, keine Daten."""
     mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss // 1024
     return (f"ok vorgeladen={len(_cache)}/{len(warm_symbols())} laeuft_seit={int(time.time() - _START) // 60}min "
-            f"speicher={mb}MB letzter_fehler={_last_err[0][:150]}")
+            f"speicher={mb}MB daten_alter={int(time.time() - _daten_t[0]) // 60 if _daten_t[0] else '-'}min letzter_fehler={_last_err[0][:150]}")
 
 
 @app.before_request
@@ -79,6 +79,7 @@ _cache = {}
 _locks = {}
 _last_err = [""]
 _START = time.time()
+_daten_t = [None]
 
 
 def analyze_cached(symbol, max_age=CACHE_SEC):
@@ -99,9 +100,33 @@ def warm_symbols():
     return start_symbols() + [x for k in MK.ASSETS for x in MK.asset_list(k)["symbols"]]
 
 
+ONLINE = bool(os.environ.get("RENDER"))  # Render setzt RENDER; Yahoo sperrt dessen Server, Daten kommen von GitHub
+DATEN_URL = "https://raw.githubusercontent.com/76nippel/aktien-terminal/daten/daten.json"
+
+
+def daten_laden(raw):
+    """Online: fertige Bewertungen aus GitHub Actions (vorladen.py) uebernehmen, statt selbst bei Yahoo zu fragen."""
+    d, now = json.loads(raw), time.time()
+    _daten_t[0] = d["t"]
+    for s, v in d["cache"].items():
+        _cache[s] = (now, v, 200)
+    for k, v in d["home"].items():
+        _home[k] = (now, v)
+    for k, v in d["fx"].items():
+        _fx[k] = (now, v)
+
+
 def _warm_loop():
     """Alle Listen im Hintergrund vorladen und vor Ablauf des Caches erneuern, damit der Browser fertige Ergebnisse bekommt."""
     while True:
+        if ONLINE:
+            try:
+                daten_laden(urllib.request.urlopen(DATEN_URL, timeout=60).read())
+            except Exception as e:
+                _last_err[0] = f"daten.json: {e}"
+                traceback.print_exc()
+            time.sleep(5 * 60)
+            continue
         try:
             with ThreadPoolExecutor(3) as ex:  # 3 gleichzeitig, mehr bremst Yahoo aus
                 list(ex.map(lambda s: analyze_cached(s, max_age=40 * 60), warm_symbols()))
@@ -115,7 +140,7 @@ def _warm_loop():
 
 @app.get("/api/analyze/<symbol>")
 def analyze(symbol):
-    if request.args.get("fresh"):
+    if request.args.get("fresh") and not ONLINE:
         _cache.pop(symbol.upper(), None)
     data, status = analyze_cached(symbol)
     if status == 200:
@@ -134,7 +159,7 @@ def peers(d):
 @app.get("/api/overview")
 def overview():
     """Startseite: Ticker aus startseite.txt plus Watchlist (?extra=A,B). Bewertet wird im Browser Aktie für Aktie."""
-    if request.args.get("fresh"):
+    if request.args.get("fresh") and not ONLINE:
         _cache.clear()
     if request.args.get("list") in MK.ASSETS:  # Reiter FOREX, KRYPTO, ROHSTOFFE
         o = MK.asset_list(request.args["list"])
@@ -416,16 +441,20 @@ _home = {}
 
 def home_cached(key, sec, fn):
     """Startseiten-Daten merken (F5 = ?fresh=1 holt neu); Fehler als JSON."""
-    hit = None if request.args.get("fresh") else _home.get(key)
-    if hit and time.time() - hit[0] < sec:
+    hit = None if request.args.get("fresh") and not ONLINE else _home.get(key)
+    if hit and (ONLINE or time.time() - hit[0] < sec):  # online kommen die Kacheln aus daten.json
         return jsonify(hit[1])
     try:
         d = clean(fn())
     except Exception as e:
         traceback.print_exc()
+        if key in _home:  # Yahoo gerade nicht erreichbar: lieber den letzten Stand zeigen
+            return jsonify(_home[key][1])
         return jsonify({"error": f"{key}: {e}"}), 500
     if "error" not in d:
         _home[key] = (time.time(), d)
+    elif key in _home:
+        return jsonify(_home[key][1])
     return jsonify(d), 404 if "error" in d else 200
 
 
@@ -505,6 +534,8 @@ def fx_usd(cur):
     """1 Einheit Währung = x USD, 1h gemerkt. GBp/ILA (Pence/Agorot) sind 1/100."""
     if not cur or cur == "USD":
         return 1.0
+    if cur == "USX":  # US-Cent (z. B. Zucker, Kaffee)
+        return 0.01
     base, div = (cur.upper(), 100) if cur in ("GBp", "ILA", "ZAc") else (cur, 1)
     hit = _fx.get(base)
     if not hit or time.time() - hit[0] > CACHE_SEC:
